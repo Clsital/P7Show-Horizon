@@ -229,6 +229,7 @@ let chargeSweepTopLight = null;
 let chargeWaveClock = 0;
 let skyBlend = 1;
 let chargeBlend = 0;
+let plateBright = 1.0;
 let contactShadowMesh = null;
 let horizonMode = 'sky'; // 'sky' | 'charge' | 'sr'
 
@@ -609,6 +610,13 @@ function updateHorizonFrame(camera, dt) {
       chargeBackdropUniforms.uFade.value = chargeBlend;
       if (chargeSweepLight) chargeSweepLight.intensity = 0;
     }
+  }
+  if (window.__P7CarPlate && typeof window.__P7CarPlate.setBrightness === 'function') {
+    const skyPlate = (horizonMode === 'sky' && currentHorizonKey === 'night') ? 0.38 : 1.0;
+    const tgtPlate = skyPlate * (1 - chargeBlend) + 0.18 * chargeBlend;
+    plateBright += (tgtPlate - plateBright) * Math.min(1, dt * 3.2);
+    if (Math.abs(tgtPlate - plateBright) < 0.004) plateBright = tgtPlate;
+    window.__P7CarPlate.setBrightness(plateBright);
   }
 }
 

@@ -12,6 +12,7 @@ const MIME = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
+  '.otf': 'font/otf',
   '.glb': 'model/gltf-binary',
   '.hdr': 'application/octet-stream',
   '.png': 'image/png',

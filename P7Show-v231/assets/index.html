@@ -3015,6 +3015,89 @@
     color: rgba(255,255,255,0.88);
   }
 </style>
+<style id="carPlateStyles">
+  /* P7 SHOW 扩展：新能源号牌自定义 */
+  @font-face {
+    font-family: "P7ShowPlateFont";
+    src: url("fonts/RCG-NEV.otf") format("opentype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  #carPlatePreviewWrap {
+    box-sizing: border-box;
+    padding: calc(var(--u) * 0.55);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: calc(var(--u) * 0.85);
+    background: rgba(0,0,0,0.24);
+  }
+  #carPlatePreview {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 24 / 7;
+    border-radius: calc(var(--u) * 0.32);
+    pointer-events: none;
+  }
+  #carPlateInputRow {
+    display: flex;
+    align-items: stretch;
+    gap: calc(var(--u) * 0.55);
+    margin-top: calc(var(--u) * 0.78);
+  }
+  #carPlateInput {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: calc(var(--u) * 0.72) calc(var(--u) * 0.72);
+    border: 1px solid rgba(255,255,255,0.25);
+    border-radius: calc(var(--u) * 0.82);
+    background: rgba(255,255,255,0.09);
+    color: #ffffff;
+    font-family: "Roboto","Noto Sans SC","Microsoft YaHei",sans-serif;
+    font-size: calc(var(--u) * 1.24);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: calc(var(--u) * 0.08);
+    outline: none;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  #carPlateInput:focus {
+    border-color: rgba(255,255,255,0.82);
+    background: rgba(255,255,255,0.14);
+  }
+  #carPlateInput::placeholder {
+    color: rgba(255,255,255,0.38);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  #carPlateInputRow #carPlateResetBtn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: calc(var(--u) * 4.2);
+    margin: 0;
+    padding: calc(var(--u) * 0.72) calc(var(--u) * 1.0);
+    font-size: calc(var(--u) * 1.02);
+    line-height: 1.25;
+  }
+  #carPlateHint {
+    margin-top: calc(var(--u) * 0.58);
+    color: rgba(255,255,255,0.55);
+    font-size: calc(var(--u) * 0.73);
+    line-height: 1.48;
+  }
+  #carPlateMsg {
+    min-height: calc(var(--u) * 1.12);
+    margin-top: calc(var(--u) * 0.32);
+    color: #9fefba;
+    font-size: calc(var(--u) * 0.78);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  #carPlateMsg.err { color: #ffb9ad; }
+</style>
 <link rel="stylesheet" href="horizon.css">
 </head>
 <body>
@@ -3584,6 +3667,18 @@
             </div>
           </div>
         </div>
+        <div class="drawerGroup" id="carPlateGroup">
+          <div class="drawerGroupTitle">新能源车牌</div>
+          <div id="carPlatePreviewWrap">
+            <canvas id="carPlatePreview" width="960" height="280" aria-label="新能源车牌预览"></canvas>
+          </div>
+          <div id="carPlateInputRow">
+            <input id="carPlateInput" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="done" placeholder="例如：闽CD88888" aria-label="小型新能源车牌号码" aria-describedby="carPlateHint carPlateMsg">
+            <button id="carPlateResetBtn" class="skyBtn" type="button">默认</button>
+          </div>
+          <div id="carPlateHint">小型新能源绿牌 · 8位：省份简称 + 城市字母 + 6位序号；序号第1位为现行号段字母，第2位可数字或字母，后4位必须数字。支持带“·”粘贴，合法即生效。</div>
+          <div id="carPlateMsg" role="status" aria-live="polite"></div>
+        </div>
       </div>
     </div>
     <!-- ===== beta17：界面元素页（歌词 / 频谱 / 光晕） ===== -->
@@ -3875,6 +3970,7 @@
   <script src="EffectComposer.js"></script>
   <script src="RenderPass.js"></script>
   <script src="UnrealBloomPass.js"></script>
+  <script src="carplate.js"></script>
   <script>
     (function () {
       'use strict';
@@ -8341,6 +8437,11 @@
         model.position.y = -groundBox.min.y;
         // 需求4：默认视角旋转180°（车头由右前改左前，匹配旧模型默认朝向）
         model.rotation.y = Math.PI;
+        // P7 SHOW 扩展：把前后新能源车牌挂到车模根节点；必须在 buildReflection 之前，
+        // 这样镜像倒影、真实地面反射以及后续 SR 3D 图层都会自然带上车牌。
+        try {
+          if (window.__P7CarPlate && typeof window.__P7CarPlate.attach === 'function') window.__P7CarPlate.attach(model);
+        } catch (ePlate) { console.log('[PLATE] attach failed: ' + (ePlate && ePlate.message)); }
         // v2.3.0beta36 r6：缓存稳定车身基准盒（此时车门未动、adasPad 未添加；只统计可见车身网格并跳过 camIgnore 辅助件）
         try {
           model.updateMatrixWorld(true);

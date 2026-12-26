@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 Push-Location $PSScriptRoot
 try {
     $jdk = Join-Path $env:JAVA_HOME bin
@@ -12,7 +13,7 @@ try {
     }
     $base = '..\P7Show_v2.3.1.apk'
     $apk = 'dist\P7Show-Horizon-2.3.1.apk'
-    $files = 'index.html','horizon.js','horizon.css','MiSans-Light.woff2','MiSans-Bold.woff2'
+    $files = 'index.html','horizon.js','horizon.css','carplate.js','fonts/RCG-NEV.otf','fonts/RCG-NEV.LICENSE.txt','fonts/README.txt','MiSans-Light.woff2','MiSans-Bold.woff2'
     function Invoke-ApkTool($exe) {
         & $exe @args
         if ($LASTEXITCODE) { throw "$exe failed ($LASTEXITCODE)" }
@@ -46,7 +47,7 @@ try {
         foreach ($name in $assets) {
             if ((Get-FileHash $name).Hash -ne (Get-EntryHash $signed.GetEntry($name))) { throw "UI mismatch: $name" }
         }
-        if ($signed.Entries.Count -ne $original.Entries.Count + 4) { throw 'Unexpected APK contents' }
+        if ($signed.Entries.Count -ne $original.Entries.Count + ($files.Count - 1)) { throw 'Unexpected APK contents' }
         Write-Output "Verified all $($signed.Entries.Count) entries."
     } finally { $original.Dispose(); $signed.Dispose() }
     Copy-Item -LiteralPath build\signed.apk -Destination $apk -Force
