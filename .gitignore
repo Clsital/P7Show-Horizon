@@ -1,0 +1,13 @@
+/*.apk
+/P7Show-v231/build/
+/P7Show-v231/dist/
+/P7Show-v231/assets/*
+!/P7Show-v231/assets/index.html
+!/P7Show-v231/assets/horizon.js
+!/P7Show-v231/assets/horizon.css
+!/P7Show-v231/assets/MiSans-*.woff2
+!/P7Show-v231/assets/LICENSE.txt
+/look/*
+!/look/check231.cjs
+*.jks
+*.keystore
