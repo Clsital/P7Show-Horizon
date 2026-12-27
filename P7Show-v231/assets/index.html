@@ -3359,8 +3359,8 @@
       <div id="drawerTopCard" role="button" tabindex="0" title="查看开源说明">
         <div id="drawerTopRow">
           <div id="openSourceInfo">
-            <div id="openSourceLine">开源声明 · P7 SHOW 暮光版</div>
-            <span id="openSourceLink">上游 Hades-Heyds/P7Show · 改版 Clsital/P7Show-Horizon</span>
+            <div id="openSourceLine">开源声明·必读事项</div>
+            <span id="openSourceLink">github.com/Hades-Heyds/P7Show</span>
           </div>
           <span id="openSourceArrow" aria-hidden="true">›</span>
         </div>
@@ -3818,11 +3818,9 @@
       </div>
       <div id="aboutScroll" class="aboutTabPage active" role="tabpanel">
         <div class="aboutCard">
-          <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW · 暮光版（基于 P7Show v2.3.1）</span></div>
-          <div class="aboutRow"><span class="aboutKey">上游作者</span><span class="aboutVal">Hades-Heyds</span></div>
-          <div class="aboutRow"><span class="aboutKey">上游仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
-          <div class="aboutRow"><span class="aboutKey">改版作者</span><span class="aboutVal">Clsital</span></div>
-          <div class="aboutRow"><span class="aboutKey">改版仓库</span><span class="aboutVal"><a id="aboutForkRepoLink" href="https://github.com/Clsital/P7Show-Horizon">github.com/Clsital/P7Show-Horizon</a></span></div>
+          <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW（车机 3D 桌面）</span></div>
+          <div class="aboutRow"><span class="aboutKey">作者</span><span class="aboutVal">Hades-Heyds</span></div>
+          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
         </div>
         <div class="aboutCard">
           <div class="drawerGroupTitle">声明内容</div>
@@ -3848,8 +3846,7 @@
       </div>
       <div id="aboutHelpScroll" class="aboutTabPage" role="tabpanel">
         <div class="aboutCard">
-          <div class="aboutRow"><span class="aboutKey">上游仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a>（Hades-Heyds）</span></div>
-          <div class="aboutRow"><span class="aboutKey">改版仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Clsital/P7Show-Horizon">github.com/Clsital/P7Show-Horizon</a>（Clsital）</span></div>
+          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
           <div class="guideP">免费开源，仅限个人学习研究，禁止倒卖；与官方无关，使用风险自担。</div>
         </div>
 
@@ -10793,7 +10790,10 @@
       if (aboutCloseXBtn) aboutCloseXBtn.addEventListener('click', function () { closeAbout(); });
       if (aboutOverlayEl) aboutOverlayEl.addEventListener('click', function (e) { if (e.target === aboutOverlayEl) closeAbout(); });
       aboutSetTab('about');
-      // 暮光版：启动时不再自动弹出 5 秒锁定开源声明窗，可随时在设置顶部「开源声明」卡片中查看
+      // 首次启动自动弹出（等首帧布局完成后），5 秒阅读期结束并点击按钮后才算已读
+      if (!aboutAccepted) {
+        setTimeout(function () { if (!aboutAccepted) openAbout({ firstRun: true }); }, 800);
+      }
 
       // ---------- v1.48：左上角续航/电量模块（数据源 window.__adbSnapshot；续航标准 WLTP/NEDC 可选，localStorage 持久化） ----------
       // v2.0.7-beta25：主行改为自定义名称（#rangeName），电量条保留；剩余续航移入左下车辆信息模块
