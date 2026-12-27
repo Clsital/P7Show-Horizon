@@ -32,6 +32,22 @@
     transform-origin: top left;
     background: #071022;
   }
+  .avatar-guide {
+    position: absolute;
+    border-radius: 50%;
+    border: 1.5px dashed rgba(255, 210, 96, 0.9);
+    background: rgba(255, 210, 96, 0.16);
+    color: rgba(255, 232, 160, 0.95);
+    font-size: 10px;
+    font-weight: 600;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 10;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  }
+  .avatar-guide.show { display: flex; }
   .stage-badge {
     position: absolute; left: 16px; bottom: 12px;
     font-size: 12px; color: #8b99b0;
@@ -122,6 +138,7 @@
     <button class="toggle-panel" id="togglePanelBtn">隐藏面板</button>
     <div class="bezel" id="bezel">
       <iframe id="frame" src="/app/index.html"></iframe>
+      <div class="avatar-guide" id="avatarGuide" title="车机左上角账号头像占位区">头像</div>
     </div>
     <div class="stage-badge" id="stageBadge">2/3 屏 · 1440 × 990 · 缩放 100%</div>
   </div>
@@ -139,6 +156,9 @@
         <button class="btn active" data-w="1440" data-h="990" data-name="2/3 屏">2/3 屏</button>
         <button class="btn" data-w="2400" data-h="1200" data-name="全屏">全屏</button>
       </div>
+      <div class="btn-row c1">
+        <button class="btn active" id="avatarGuideBtn">车机左上头像参考圈：开</button>
+      </div>
     </div>
 
     <div class="group">
@@ -148,6 +168,11 @@
         <button class="btn active" data-sky="daylight">正午</button>
         <button class="btn" data-sky="twilight">傍晚</button>
         <button class="btn" data-sky="night">夜晚</button>
+      </div>
+      <div class="btn-row c3" id="wxBtns">
+        <button class="btn active" data-wx="clear">晴天</button>
+        <button class="btn" data-wx="rain">雨天</button>
+        <button class="btn" data-wx="snow">雪天</button>
       </div>
       <div class="btn-row c2">
         <button class="btn warn" id="chargeBtn">充电场景</button>
@@ -190,6 +215,37 @@
         <button class="btn" data-paint="flash">超闪绿</button>
         <button class="btn" data-paint="starred">星耀红</button>
         <button class="btn" id="reloadBtn">刷新页面</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">
+        <span>默认视角实时微调 (P档)</span>
+        <div>
+          <button class="mini-link" id="readCamBtn">读取当前</button> ·
+          <button class="mini-link" id="resetCamBtn">还原</button> ·
+          <button class="mini-link" id="copyCamBtn">复制参数</button>
+        </div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>水平角度 yaw</span><b id="vCamYaw">36.8°</b></div>
+        <input id="sCamYaw" type="range" min="-90" max="180" step="0.1" value="36.8" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>俯仰角度 pitch</span><b id="vCamPitch">6.8°</b></div>
+        <input id="sCamPitch" type="range" min="0" max="25" step="0.1" value="6.8" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>占屏缩放 width</span><b id="vCamW">0.75</b></div>
+        <input id="sCamW" type="range" min="0.45" max="1.20" step="0.005" value="0.745" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>左右偏移 offX</span><b id="vCamOffX">-0.130</b></div>
+        <input id="sCamOffX" type="range" min="-0.25" max="0.15" step="0.005" value="-0.13" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>上下偏移 offY</span><b id="vCamOffY">0.015</b></div>
+        <input id="sCamOffY" type="range" min="-0.25" max="0.15" step="0.005" value="0.015" />
       </div>
     </div>
 
@@ -241,6 +297,7 @@
 <script>
 const frame = document.getElementById('frame');
 const bezel = document.getElementById('bezel');
+const avatarGuide = document.getElementById('avatarGuide');
 const stageWrap = document.getElementById('stageWrap');
 const stageBadge = document.getElementById('stageBadge');
 const loadState = document.getElementById('loadState');
@@ -248,6 +305,7 @@ const panel = document.getElementById('panel');
 const toastEl = document.getElementById('toast');
 
 let vp = { w: 1440, h: 990, name: '2/3 屏' };
+let showAvatarGuide = true;
 let mock = { soc: 76, rangeWltp: 388, gear: 4, gearSelection: 4, speedKmh: 60, charging: false, obcVolt: 392.4, obcCur: 155.0, dccsCurr: 155.0, dccsSumu: 28.4, offline: false };
 let mockTimer = null;
 let ready = false;
@@ -269,6 +327,12 @@ function layoutViewport() {
   frame.style.transform = `scale(${scale})`;
   bezel.style.width = Math.round(vp.w * scale) + 'px';
   bezel.style.height = Math.round(vp.h * scale) + 'px';
+  // 实车 2400×1200 左上角系统账号头像位置约 x=26..96, y=16..77（直径约 64px）
+  avatarGuide.style.left = Math.round(28 * scale) + 'px';
+  avatarGuide.style.top = Math.round(16 * scale) + 'px';
+  avatarGuide.style.width = Math.round(64 * scale) + 'px';
+  avatarGuide.style.height = Math.round(64 * scale) + 'px';
+  avatarGuide.classList.toggle('show', showAvatarGuide);
   stageBadge.textContent = `${vp.name} · ${vp.w} × ${vp.h} · 缩放 ${Math.round(scale * 100)}%`;
 }
 window.addEventListener('resize', layoutViewport);
@@ -366,6 +430,7 @@ function waitCarReady() {
       syncWheelHighlight();
       syncMusicBtn();
       syncSlidersFromCar();
+      syncCamSliders();
     }
   }, 300);
 }
@@ -389,6 +454,82 @@ document.getElementById('sizeBtns').addEventListener('click', e => {
   btn.classList.add('active');
   vp = { w: +btn.dataset.w, h: +btn.dataset.h, name: btn.dataset.name };
   layoutViewport();
+  setTimeout(syncCamSliders, 120);
+});
+
+// Avatar safe-zone reference toggle
+document.getElementById('avatarGuideBtn').addEventListener('click', e => {
+  showAvatarGuide = !showAvatarGuide;
+  e.currentTarget.classList.toggle('active', showAvatarGuide);
+  e.currentTarget.textContent = showAvatarGuide ? '车机左上头像参考圈：开' : '车机左上头像参考圈：关';
+  layoutViewport();
+});
+
+// Default P-gear camera tuner
+function fillCamSliders(c) {
+  if (!c) return;
+  document.getElementById('sCamYaw').value = c.yaw;
+  document.getElementById('vCamYaw').textContent = Number(c.yaw).toFixed(1) + '°';
+  document.getElementById('sCamPitch').value = c.pitch;
+  document.getElementById('vCamPitch').textContent = Number(c.pitch).toFixed(1) + '°';
+  document.getElementById('sCamW').value = c.width;
+  document.getElementById('vCamW').textContent = Number(c.width).toFixed(2);
+  document.getElementById('sCamOffX').value = c.offX;
+  document.getElementById('vCamOffX').textContent = Number(c.offX).toFixed(3);
+  document.getElementById('sCamOffY').value = c.offY;
+  document.getElementById('vCamOffY').textContent = Number(c.offY).toFixed(3);
+}
+function syncCamSliders() {
+  const api = fw() && fw().__p7CamTune;
+  if (!api) return;
+  fillCamSliders(api.get());
+}
+function applyCamSliders() {
+  const api = fw() && fw().__p7CamTune;
+  if (!api) return;
+  const o = {
+    yaw: +document.getElementById('sCamYaw').value,
+    pitch: +document.getElementById('sCamPitch').value,
+    width: +document.getElementById('sCamW').value,
+    offX: +document.getElementById('sCamOffX').value,
+    offY: +document.getElementById('sCamOffY').value
+  };
+  fillCamSliders(api.set(o));
+}
+['sCamYaw','sCamPitch','sCamW','sCamOffX','sCamOffY'].forEach(id => {
+  document.getElementById(id).addEventListener('input', applyCamSliders);
+});
+document.getElementById('readCamBtn').addEventListener('click', () => {
+  const api = fw() && fw().__p7CamTune;
+  if (!api) return;
+  const live = api.readLive();
+  fillCamSliders(api.set(live));
+  toast('已读取当前鼠标拖动视角');
+});
+document.getElementById('resetCamBtn').addEventListener('click', () => {
+  const api = fw() && fw().__p7CamTune;
+  if (!api) return;
+  fillCamSliders(api.reset());
+  toast('已恢复默认视角参数');
+});
+document.getElementById('copyCamBtn').addEventListener('click', () => {
+  const api = fw() && fw().__p7CamTune;
+  const cur = api ? api.get() : null;
+  if (!cur) return;
+  const text = JSON.stringify({
+    screen: vp.name,
+    caseKey: cur.caseKey,
+    yaw: +Number(cur.yaw).toFixed(1),
+    pitch: +Number(cur.pitch).toFixed(1),
+    width: +Number(cur.width).toFixed(3),
+    offX: +Number(cur.offX).toFixed(3),
+    offY: +Number(cur.offY).toFixed(3),
+    dist: cur.dist
+  });
+  navigator.clipboard?.writeText(text).then(
+    () => toast('已复制默认视角参数，直接发给我即可'),
+    () => { prompt('复制下面这行视角参数：', text); }
+  );
 });
 
 // Sky buttons
@@ -408,6 +549,19 @@ document.getElementById('skyBtns').addEventListener('click', e => {
   setTimeout(syncSlidersFromCar, 1500);
 });
 
+// Weather preview buttons (clear / rain / snow)
+document.getElementById('wxBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-wx]');
+  if (!btn) return;
+  const w = fw();
+  if (!w || !w.P7Wx || typeof w.P7Wx.preview !== 'function') { toast('天气模块未就绪'); return; }
+  document.querySelectorAll('#wxBtns .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  w.P7Wx.preview(btn.dataset.wx);
+  setTimeout(syncSlidersFromCar, 350);
+  setTimeout(syncSlidersFromCar, 1400);
+});
+
 // Charge scene
 document.getElementById('chargeBtn').addEventListener('click', () => {
   const d = fd();
@@ -416,7 +570,7 @@ document.getElementById('chargeBtn').addEventListener('click', () => {
   mock.charging = !d.body.classList.contains('charge-scene');
   pushMock();
   cb.click();
-  setTimeout(syncSkyHighlight, 200);
+  setTimeout(() => { syncSkyHighlight(); syncSlidersFromCar(); }, 250);
 });
 
 // Open drawer

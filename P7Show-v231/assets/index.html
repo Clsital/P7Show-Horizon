@@ -3359,8 +3359,8 @@
       <div id="drawerTopCard" role="button" tabindex="0" title="查看开源说明">
         <div id="drawerTopRow">
           <div id="openSourceInfo">
-            <div id="openSourceLine">开源声明·必读事项</div>
-            <span id="openSourceLink">github.com/Hades-Heyds/P7Show</span>
+            <div id="openSourceLine">开源声明 · P7 SHOW 暮光版</div>
+            <span id="openSourceLink">上游 Hades-Heyds/P7Show · 改版 Clsital/P7Show-Horizon</span>
           </div>
           <span id="openSourceArrow" aria-hidden="true">›</span>
         </div>
@@ -3818,9 +3818,11 @@
       </div>
       <div id="aboutScroll" class="aboutTabPage active" role="tabpanel">
         <div class="aboutCard">
-          <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW（车机 3D 桌面）</span></div>
-          <div class="aboutRow"><span class="aboutKey">作者</span><span class="aboutVal">Hades-Heyds</span></div>
-          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
+          <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW · 暮光版（基于 P7Show v2.3.1）</span></div>
+          <div class="aboutRow"><span class="aboutKey">上游作者</span><span class="aboutVal">Hades-Heyds</span></div>
+          <div class="aboutRow"><span class="aboutKey">上游仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
+          <div class="aboutRow"><span class="aboutKey">改版作者</span><span class="aboutVal">Clsital</span></div>
+          <div class="aboutRow"><span class="aboutKey">改版仓库</span><span class="aboutVal"><a id="aboutForkRepoLink" href="https://github.com/Clsital/P7Show-Horizon">github.com/Clsital/P7Show-Horizon</a></span></div>
         </div>
         <div class="aboutCard">
           <div class="drawerGroupTitle">声明内容</div>
@@ -3846,7 +3848,8 @@
       </div>
       <div id="aboutHelpScroll" class="aboutTabPage" role="tabpanel">
         <div class="aboutCard">
-          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
+          <div class="aboutRow"><span class="aboutKey">上游仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a>（Hades-Heyds）</span></div>
+          <div class="aboutRow"><span class="aboutKey">改版仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Clsital/P7Show-Horizon">github.com/Clsital/P7Show-Horizon</a>（Clsital）</span></div>
           <div class="guideP">免费开源，仅限个人学习研究，禁止倒卖；与官方无关，使用风险自担。</div>
         </div>
 
@@ -4076,7 +4079,8 @@
       if (!NATIVE && typeof initHorizon3D === 'function') initHorizon3D(scene);
       // B项：移除 scene.background（画布透明，歌词背景层从车模后透出）；环境光由 scene.environment 提供
 
-      var camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 1000); // viewer: new PerspectiveCamera(50, aspect, 0.01, 1000)
+      var camera = new THREE.PerspectiveCamera(50, window.innerWidth / Math.max(window.innerHeight, 1), 0.01, 1000); // viewer: new PerspectiveCamera(50, aspect, 0.01, 1000)
+      camera.position.set(3.2, 1.3, 3.4);
 
       var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); // B项：alpha 透明画布，歌词位于车模后
       renderer.setClearColor(0x000000, 0); // B项：完全透明，露出 body 深色背景
@@ -4685,6 +4689,7 @@
 
       // ---------- 控制器（旋转 + 缩放），限制仰角避免翻到车底 ----------
       var controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 0.725, 0);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
       controls.enablePan = false;
@@ -5662,12 +5667,102 @@
       }
 
       var skyLightTrans = null; // { t, dur, expFrom, expTo, key, env, bg, swapped, paintFrom, paintTo }
-      function getDarkPaintTargets(key) {
+      var PAINT_SKY_TUNES = {
+        dark: {
+          morning:  { env: 0.85, metalness: 0,    roughness: 0.30, spec: 0.30, clearcoat: 1, ccr: 0.02,  exposure: 1.15 },
+          daylight: { env: 0.75, metalness: 0,    roughness: 0.30, spec: 0.30, clearcoat: 1, ccr: 0.02,  exposure: 1.30 },
+          twilight: { env: 0.85, metalness: 0,    roughness: 0.30, spec: 0.45, clearcoat: 1, ccr: 0.03,  exposure: 1.06 },
+          night:    { env: 1.12, metalness: 0,    roughness: 0.24, spec: 0.20, clearcoat: 1, ccr: 0.012, exposure: 1.15 }
+        },
+        moonlight: {
+          morning:  { env: 0.60, metalness: 0.74, roughness: 0.20, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.16 },
+          daylight: { env: 1.00, metalness: 0.74, roughness: 0.12, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.30 },
+          twilight: { env: 0.85, metalness: 0.70, roughness: 0.10, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.20 }
+        },
+        nebula: {
+          morning:  { env: 1.05, metalness: 0.32, roughness: 0,    spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.16 },
+          daylight: { env: 1.10, metalness: 0.32, roughness: 0.02, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.10 },
+          twilight: { env: 0.85, metalness: 0,    roughness: 0,    spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.06 },
+          night:    { env: 1.00, metalness: 0,    roughness: 0,    spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.40 }
+        }
+      };
+      var CHARGE_PAINT_TUNE = { env: 0.2, metalness: 0, roughness: 0.3, spec: 0.3, clearcoat: 0.75, ccr: 0.02, exposure: 0.72 };
+      var activeWeatherKind = 'clear';
+      // 阴雨天车漆氛围质感：湿润清漆高反光、压低过曝高光、清晨/正午/傍晚/夜晚明暗有序
+      var RAIN_PAINT_TUNES = {
+        dark: {
+          morning:  { env: 0.96, metalness: 0,    roughness: 0.24, spec: 0.36, clearcoat: 1, ccr: 0.010, exposure: 1.00 },
+          daylight: { env: 0.90, metalness: 0,    roughness: 0.24, spec: 0.36, clearcoat: 1, ccr: 0.010, exposure: 1.08 },
+          twilight: { env: 1.15, metalness: 0,    roughness: 0.22, spec: 0.42, clearcoat: 1, ccr: 0.010, exposure: 1.12 },
+          night:    { env: 1.28, metalness: 0,    roughness: 0.20, spec: 0.34, clearcoat: 1, ccr: 0.008, exposure: 1.18 }
+        },
+        moonlight: {
+          morning:  { env: 0.88, metalness: 0.72, roughness: 0.16, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.02 },
+          daylight: { env: 0.60, metalness: 0.72, roughness: 0,    spec: 1.00, clearcoat: 0.95, ccr: 0.020, exposure: 1.18 },
+          twilight: { env: 1.08, metalness: 0.70, roughness: 0.14, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.14 },
+          night:    { env: 1.18, metalness: 0.68, roughness: 0.14, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.18 }
+        },
+        nebula: {
+          morning:  { env: 0.92, metalness: 0.18, roughness: 0.06, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 0.98 },
+          daylight: { env: 0.96, metalness: 0.18, roughness: 0.05, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.04 },
+          twilight: { env: 1.02, metalness: 0.10, roughness: 0.06, spec: 1.00, clearcoat: 1, ccr: 0.010, exposure: 1.06 },
+          night:    { env: 1.12, metalness: 0.05, roughness: 0.06, spec: 1.00, clearcoat: 1, ccr: 0.010, exposure: 1.18 }
+        }
+      };
+      var OVERCAST_EXP_FALLBACK = { morning: 1.04, daylight: 1.10, twilight: 1.10, night: 1.16 };
+      function getActiveEnvMap(key, c) {
+        if ((activeWeatherKind === 'rain' || activeWeatherKind === 'snow') && typeof buildOvercastEnv === 'function' && renderer) {
+          var ovEnv = buildOvercastEnv(renderer, key, activeWeatherKind);
+          if (ovEnv) return ovEnv;
+        }
+        return c ? c.env : null;
+      }
+      window.__p7OnWeatherChange = function (wxKind) {
+        activeWeatherKind = (wxKind === 'rain' || wxKind === 'snow') ? wxKind : 'clear';
+        if (!chargeSceneActive && typeof applyEXRScene === 'function' && skyCache[currentSkyKey]) {
+          applyEXRScene(currentSkyKey, true);
+        }
+      };
+      function getPaintTargets(key, mat) {
+        if (typeof chargeSceneActive !== 'undefined' && chargeSceneActive) return CHARGE_PAINT_TUNE;
+        var pk = currentPaintPreset;
+        if (!pk && mat && mat.color && (mat.color.r + mat.color.g + mat.color.b < 0.12)) pk = 'dark';
+        var base = (mat && mat.userData && mat.userData.p7Base) ? mat.userData.p7Base : null;
+        if (activeWeatherKind === 'rain' || activeWeatherKind === 'snow') {
+          var isSnow = (activeWeatherKind === 'snow');
+          var rByPaint = pk ? RAIN_PAINT_TUNES[pk] : null;
+          var rt = (rByPaint && rByPaint[key]) ? rByPaint[key] : {
+            env: 0.92,
+            metalness: (base && base.metalness !== undefined) ? base.metalness : 0.073,
+            roughness: Math.max(0.05, ((base && base.roughness !== undefined) ? base.roughness : 0.28) * 0.85),
+            spec: 1.0,
+            clearcoat: 1.0,
+            ccr: 0.010,
+            exposure: OVERCAST_EXP_FALLBACK[key] || 1.02
+          };
+          if (isSnow) {
+            return {
+              env: +(rt.env * 0.96).toFixed(3),
+              metalness: rt.metalness,
+              roughness: Math.min(0.42, +(rt.roughness + 0.03).toFixed(3)),
+              spec: rt.spec,
+              clearcoat: 0.95,
+              ccr: +(rt.ccr + 0.016).toFixed(3),
+              exposure: +(rt.exposure + 0.06).toFixed(2)
+            };
+          }
+          return rt;
+        }
+        var byPaint = pk ? PAINT_SKY_TUNES[pk] : null;
+        if (byPaint && byPaint[key]) return byPaint[key];
         return {
-          env: DARK_PAINT_ENV[key] || 0.85,
-          rough: (key === 'night' || key === 'twilight' ? 0.24 : 0.30),
-          spec: (key === 'twilight' ? 0.12 : key === 'night' ? 0.20 : 0.30),
-          ccr: (key === 'night' ? 0.012 : key === 'twilight' ? 0.014 : 0.02)
+          env: 0.85,
+          metalness: (base && base.metalness !== undefined) ? base.metalness : 0.073,
+          roughness: (base && base.roughness !== undefined) ? base.roughness : 0.28,
+          spec: (base && base.spec !== undefined) ? base.spec : 1.0,
+          clearcoat: (base && base.clearcoat !== undefined) ? base.clearcoat : 1.0,
+          ccr: (base && base.ccr !== undefined) ? base.ccr : 0.02,
+          exposure: TWILIGHT_EXPOSURE[key] || 1.15
         };
       }
       function tickSkyLightTrans(dt) {
@@ -5678,37 +5773,57 @@
         if (renderer) {
           renderer.toneMappingExposure = tr.expFrom + (tr.expTo - tr.expFrom) * e;
         }
-        // Swap environment map gently at the midpoint valley so there is zero 1-frame reflection pop
-        if (!tr.swapped && tr.t >= 0.45) {
+        // 逐帧 GPU 融合新旧 CubeUV 环境贴图，让车漆/玻璃/后视镜/轮毂反光与天空同步 1.1s 丝滑过渡
+        if (!tr.noSwap && tr.envFrom && tr.env && tr.t < 1 && typeof blendEnvMaps === 'function' && renderer) {
+          var mixedEnv = blendEnvMaps(renderer, tr.envFrom, tr.env, e);
+          if (mixedEnv) {
+            scene.environment = mixedEnv;
+          } else if (!tr.swapped && tr.t >= 0.45) {
+            tr.swapped = true;
+            scene.environment = tr.env;
+          }
+        } else if (!tr.swapped && tr.t >= 0.45) {
           tr.swapped = true;
-          if (tr.bg) { scene.background = tr.bg; ensureSkyMesh(tr.bg); if (skySphere) skySphere.visible = false; }
           if (tr.env) scene.environment = tr.env;
+        }
+        if (!tr.bgSwapped && tr.t >= 0.45) {
+          tr.bgSwapped = true;
+          if (tr.bg) { scene.background = tr.bg; ensureSkyMesh(tr.bg); if (skySphere) skySphere.visible = false; }
           if (tr.key === 'night' && carLightApply) carLightApply(true);
         }
-        // Smoothly interpolate dark paint parameters + soft valley bridge only when swapping to a different HDR envMap
-        var dip = tr.noSwap ? 1 : (1 - 0.44 * Math.exp(-Math.pow((tr.t - 0.45) / 0.22, 2)));
+        // 银黑拼接轮毂颜色与环境反射随天空 1.1s 同步平滑过渡，避免中段单帧闪烁
+        if (tr.wheelFrom && tr.wheelTo && wheelTrimMats && wheelTrimMats.length) {
+          for (var wi = 0; wi < wheelTrimMats.length; wi++) {
+            var wm = wheelTrimMats[wi];
+            if (!wm || !wm.color) continue;
+            wm.color.lerpColors(tr.wheelFrom.color, tr.wheelTo.color, e);
+            wm.envMapIntensity = tr.wheelFrom.env + (tr.wheelTo.env - tr.wheelFrom.env) * e;
+          }
+        }
+        // 车漆全部 6 项 PBR 参数与环境反射同步平滑插值（无需暗谷闪动）
         for (var i = 0; i < paintMeshes.length; i++) {
           var m = paintMeshes[i].material;
           if (!m || !m.color) continue;
-          if (m.color.r + m.color.g + m.color.b < 0.12 && tr.paintFrom && tr.paintTo) {
-            m.metalness = 0;
-            m.roughness = tr.paintFrom.rough + (tr.paintTo.rough - tr.paintFrom.rough) * e;
+          if (tr.paintFrom && tr.paintTo) {
+            m.metalness = tr.paintFrom.metalness + (tr.paintTo.metalness - tr.paintFrom.metalness) * e;
+            m.roughness = tr.paintFrom.roughness + (tr.paintTo.roughness - tr.paintFrom.roughness) * e;
             if (m.specularIntensity !== undefined) m.specularIntensity = tr.paintFrom.spec + (tr.paintTo.spec - tr.paintFrom.spec) * e;
-            if (m.clearcoat !== undefined) m.clearcoat = 1;
+            if (m.clearcoat !== undefined) m.clearcoat = tr.paintFrom.clearcoat + (tr.paintTo.clearcoat - tr.paintFrom.clearcoat) * e;
             if (m.clearcoatRoughness !== undefined) m.clearcoatRoughness = tr.paintFrom.ccr + (tr.paintTo.ccr - tr.paintFrom.ccr) * e;
-            var baseEnv = tr.paintFrom.env + (tr.paintTo.env - tr.paintFrom.env) * e;
-            m.envMapIntensity = baseEnv * dip;
+            m.envMapIntensity = tr.paintFrom.env + (tr.paintTo.env - tr.paintFrom.env) * e;
           } else {
-            m.envMapIntensity = 0.85 * dip;
+            m.envMapIntensity = 0.85;
           }
         }
         if (tr.t >= 1) {
+          if (tr.env) scene.environment = tr.env;
+          if (tr.bg) { scene.background = tr.bg; ensureSkyMesh(tr.bg); if (skySphere) skySphere.visible = false; }
           skyLightTrans = null;
           if (typeof tunePaintFinish === 'function') tunePaintFinish(tr.key);
         }
       }
 
-      function applyEXRScene(key) {
+      function applyEXRScene(key, isWeatherSwitch) {
         if (NATIVE) { setBodySkyClass(key); return; }
         var c = skyCache[key];
         if (!c) { setBodySkyClass(key); return; }
@@ -5719,34 +5834,55 @@
         if (reflection) reflection.visible = false;
         if (contactShadow) { contactShadow.outer.visible = false; contactShadow.inner.visible = false; }
         if (!chargeSceneActive && typeof setHorizonMode === 'function') setHorizonMode('sky');
+        var targetEnv = getActiveEnvMap(key, c);
         if (firstApply) {
-          if (renderer) renderer.toneMappingExposure = TWILIGHT_EXPOSURE[key] || 1.15;
+          var tFirst = getPaintTargets(key, paintMeshes.length ? paintMeshes[0].material : null);
+          if (renderer) renderer.toneMappingExposure = tFirst.exposure;
           if (c.bg) { scene.background = c.bg; ensureSkyMesh(c.bg); if (skySphere) skySphere.visible = false; }
-          if (c.env) scene.environment = c.env;
+          if (targetEnv) scene.environment = targetEnv;
           if (typeof tunePaintFinish === 'function') tunePaintFinish(key);
           if (key === 'night' && carLightApply) carLightApply(true);
         } else {
           var pm0 = (paintMeshes.length && paintMeshes[0].material) ? paintMeshes[0].material : null;
+          var pTo = getPaintTargets(key, pm0);
           var pFrom = pm0 ? {
-            env: pm0.envMapIntensity || 0.85,
-            rough: pm0.roughness !== undefined ? pm0.roughness : 0.30,
-            spec: pm0.specularIntensity !== undefined ? pm0.specularIntensity : 0.30,
+            env: pm0.envMapIntensity !== undefined ? pm0.envMapIntensity : 0.85,
+            metalness: pm0.metalness !== undefined ? pm0.metalness : 0,
+            roughness: pm0.roughness !== undefined ? pm0.roughness : 0.30,
+            spec: pm0.specularIntensity !== undefined ? pm0.specularIntensity : 1.0,
+            clearcoat: pm0.clearcoat !== undefined ? pm0.clearcoat : 1.0,
             ccr: pm0.clearcoatRoughness !== undefined ? pm0.clearcoatRoughness : 0.02
-          } : getDarkPaintTargets(key);
-          var sameEnv = (scene.environment === c.env);
+          } : pTo;
+          var sameEnv = (scene.environment === targetEnv);
           if (sameEnv && c.bg) { scene.background = c.bg; ensureSkyMesh(c.bg); if (skySphere) skySphere.visible = false; }
+          // 轮毂色与反光交由 skyLightTrans 逐帧插值，不提前硬切
+          var envFrom = (!sameEnv && scene.environment && typeof snapshotEnvMap === 'function' && renderer)
+            ? snapshotEnvMap(renderer, scene.environment)
+            : scene.environment;
+          var wToNight = (wheelTrimKey === 'gray' && key === 'night');
+          var wToColor = trimColorOf(wToNight ? '#2E3642' : wheelTrimHex);
+          var wTo = wToColor ? { color: wToColor, env: wToNight ? 1.65 : 1.0 } : null;
+          var wm0 = (wheelTrimMats && wheelTrimMats.length) ? wheelTrimMats[0] : null;
+          var wFrom = (wm0 && wm0.color) ? {
+            color: wm0.color.clone(),
+            env: (wm0.envMapIntensity !== undefined ? wm0.envMapIntensity : 1.0)
+          } : wTo;
           skyLightTrans = {
             t: 0,
             dur: 1.1,
             expFrom: renderer ? renderer.toneMappingExposure : 1.15,
-            expTo: TWILIGHT_EXPOSURE[key] || 1.15,
+            expTo: pTo.exposure,
             key: key,
-            env: c.env,
+            envFrom: envFrom,
+            env: targetEnv,
             bg: c.bg,
             swapped: sameEnv,
+            bgSwapped: sameEnv,
             noSwap: sameEnv,
             paintFrom: pFrom,
-            paintTo: getDarkPaintTargets(key)
+            paintTo: pTo,
+            wheelFrom: wFrom,
+            wheelTo: wTo
           };
         }
         updateSkyButtons();
@@ -6407,22 +6543,41 @@
         paintMeshes = [];
         if (!root) return;
         var byUuid = {};
+        var paintProto = null;
+        var mirrorTargets = [];
         root.traverse(function (o) {
           if (!o.isMesh) return;
           var mats = Array.isArray(o.material) ? o.material : [o.material];
+          var nodeTag = ((o.name || '') + ' ' + ((o.parent && o.parent.name) || '')).toLowerCase();
+          var isFrontDoor = (nodeTag.indexOf('door_dside_f_mesh') >= 0 || nodeTag.indexOf('door_pside_f_mesh') >= 0) && nodeTag.indexOf('glowocc') < 0;
           for (var mi = 0; mi < mats.length; mi++) {
             var m = mats[mi];
             if (!m) continue;
             var mn = (m.name || '').toLowerCase();
             if (mn.indexOf('burgundy metallic paint') >= 0) {
+              if (!paintProto) paintProto = m;
               if (!byUuid[o.uuid]) {
                 m.envMapIntensity = 0.6; // v44：车漆 IBL 反光由 0.85 降至 0.6（配合 daylight gain 0.8，降低正午高光对车漆颜色的洗白失真）；v42 充电备份/恢复逻辑基于当前值备份，天然兼容
                 byUuid[o.uuid] = { mesh: o, slot: mi, material: m };
               }
+            } else if (isFrontDoor && mn === 'p7 | black polymer') {
+              mirrorTargets.push({ mesh: o, slot: mi, isArr: Array.isArray(o.material) });
             }
           }
         });
         for (var k in byUuid) paintMeshes.push(byUuid[k]);
+        // 左右外后视镜壳原材质为 Black polymer（所有车漆下均发黑），改为克隆车身主漆材质并并入 paintMeshes，与车身同色同质感
+        if (paintProto && mirrorTargets.length) {
+          for (var j = 0; j < mirrorTargets.length; j++) {
+            var mt = mirrorTargets[j];
+            var mm = (typeof paintProto.clone === 'function') ? paintProto.clone() : paintProto;
+            mm.userData = mm.userData || {};
+            mm.userData.p7Clone = true;
+            if (mt.isArr) mt.mesh.material[mt.slot] = mm;
+            else mt.mesh.material = mm;
+            paintMeshes.push({ mesh: mt.mesh, slot: mt.slot, material: mm });
+          }
+        }
       }
       function applyPaintColorJs(r, g, b) {
         if (!paintMeshes.length) collectPaintMaterials(model);
@@ -6445,28 +6600,29 @@
         }
         tunePaintFinish(currentSkyKey);
       }
-      var DARK_PAINT_ENV = { morning: 0.85, daylight: 0.75, twilight: 0.80, night: 1.12 };
+      var DARK_PAINT_ENV = { morning: 0.85, daylight: 0.75, twilight: 0.85, night: 1.12 };
       function tunePaintFinish(key) {
+        var k = key || currentSkyKey || 'daylight';
+        var tgtExp = null;
         for (var i = 0; i < paintMeshes.length; i++) {
           var m = paintMeshes[i].material;
           if (!m || !m.color) continue;
           var u = m.userData || (m.userData = {});
           if (!u.p7Base) u.p7Base = { metalness: m.metalness, roughness: m.roughness, clearcoat: m.clearcoat, ccr: m.clearcoatRoughness, spec: m.specularIntensity };
-          if (DARK_PAINT_ENV[key] && m.color.r + m.color.g + m.color.b < 0.12) {
-            m.metalness = 0;
-            m.roughness = (key === 'night' || key === 'twilight' ? 0.24 : 0.30);
-            if (m.specularIntensity !== undefined) m.specularIntensity = (key === 'twilight' ? 0.12 : key === 'night' ? 0.20 : 0.30);
-            if (m.clearcoat !== undefined) m.clearcoat = 1;
-            if (m.clearcoatRoughness !== undefined) m.clearcoatRoughness = (key === 'night' ? 0.012 : key === 'twilight' ? 0.014 : 0.02);
-            m.envMapIntensity = DARK_PAINT_ENV[key];
-          } else {
-            m.metalness = u.p7Base.metalness; m.roughness = u.p7Base.roughness;
-            if (u.p7Base.clearcoat !== undefined) m.clearcoat = u.p7Base.clearcoat;
-            if (u.p7Base.ccr !== undefined) m.clearcoatRoughness = u.p7Base.ccr;
-            if (u.p7Base.spec !== undefined) m.specularIntensity = u.p7Base.spec;
-            m.envMapIntensity = 0.85;
-          }
+          var tgt = getPaintTargets(k, m);
+          m.metalness = tgt.metalness;
+          m.roughness = tgt.roughness;
+          if (m.specularIntensity !== undefined) m.specularIntensity = tgt.spec;
+          if (m.clearcoat !== undefined) m.clearcoat = tgt.clearcoat;
+          if (m.clearcoatRoughness !== undefined) m.clearcoatRoughness = tgt.ccr;
+          m.envMapIntensity = tgt.env;
+          m.needsUpdate = true;
+          if (tgtExp === null) tgtExp = tgt.exposure;
         }
+        if (renderer && tgtExp !== null && (!skyLightTrans || chargeSceneActive)) {
+          renderer.toneMappingExposure = tgtExp;
+        }
+        if (typeof tuneWheelTrimForSky === 'function') tuneWheelTrimForSky(k);
       }
       // 调色盘降级入口（NATIVE=false 时 initPaintPalette 走这里）；v2.3 增加金属度参数
       window.setPaintColor = function (r, g, b) { applyPaintColorJs(r, g, b); };
@@ -6974,10 +7130,24 @@
         updateWindowTrimUI();
         if (!noSave) saveTrimMem(WINDOW_TRIM_MEM_KEY, windowTrimKey, windowTrimHex);
       }
+      function tuneWheelTrimForSky(key) {
+        if (!wheelTrimMats || !wheelTrimMats.length || chargeSceneActive) return;
+        var isNightTwoTone = (wheelTrimKey === 'gray' && (key || currentSkyKey) === 'night');
+        var hex = isNightTwoTone ? '#2E3642' : wheelTrimHex;
+        var c = trimColorOf(hex);
+        for (var i = 0; i < wheelTrimMats.length; i++) {
+          var m = wheelTrimMats[i];
+          if (!m || !m.color) continue;
+          if (c) m.color.copy(c);
+          m.envMapIntensity = isNightTwoTone ? 1.65 : 1.0;
+          m.needsUpdate = true;
+        }
+      }
       function applyWheelTrim(hex, key, noSave) {
         wheelTrimHex = normalizeHex(hex) || '#000000';
         wheelTrimKey = key || 'custom';
         setTrimColor(wheelTrimMats, wheelTrimHex);
+        tuneWheelTrimForSky(currentSkyKey);
         updateWheelTrimUI();
         if (typeof updateWheelSwitchBtn === 'function') updateWheelSwitchBtn();
         if (!noSave) saveTrimMem(WHEEL_TRIM_MEM_KEY, wheelTrimKey, wheelTrimHex);
@@ -7340,6 +7510,7 @@
         doorLinkRestoreActive = false;
       }
       function updateDoorLinkView() {
+        if (!model) return; // 模型未加载完前不触发车门联动，避免把 (0,0,0) 记为开门前视角或归位目标
         var prio = doorLinkPriority();
         if (!prio) {
           doorLinkSuppressedPrio = null;
@@ -7355,6 +7526,11 @@
                 var _rk = (typeof getCaseKey === 'function') ? getCaseKey() : null;
                 var _rp = (_rk && isP && typeof effectiveCasePos === 'function') ? effectiveCasePos(_rk) : doorLinkSavedPos;
                 var _rt = (_rk && isP && typeof effectiveCaseTarget === 'function') ? effectiveCaseTarget(_rk) : doorLinkSavedTarget;
+                if (!_rp || !_rt || !isFinite(_rp.x) || _rp.distanceTo(_rt) < 1.2 || _rp.y < 0.2) {
+                  if (typeof computeAllCasePoses === 'function') computeAllCasePoses();
+                  _rp = (_rk && caseDefaultPos[_rk]) ? caseDefaultPos[_rk] : homePos;
+                  _rt = (_rk && caseDefaultTarget[_rk]) ? caseDefaultTarget[_rk] : homeTarget;
+                }
                 doorLinkRestorePos.copy(_rp);
                 doorLinkRestoreTarget.copy(_rt);
                 doorLinkRestoreActive = true;
@@ -7548,7 +7724,7 @@
           if (!o || typeof o !== 'object') return;
           for (var i = 0; i < CASE_KEYS.length; i++) {
             var k = CASE_KEYS[i], m = o[k];
-            if (m && isFinite(m.yaw) && isFinite(m.pitch) && isFinite(m.dist) && Number(m.dist) > 0.5) {
+            if (m && isFinite(m.yaw) && isFinite(m.pitch) && isFinite(m.dist) && Number(m.dist) >= 2.2 && Number(m.dist) <= 25 && Number(m.pitch) >= -2 && Number(m.pitch) <= 85) {
               caseViewMem[k] = { yaw: Number(m.yaw), pitch: Number(m.pitch), dist: Number(m.dist) };
             }
           }
@@ -7581,13 +7757,32 @@
       // viewPitch：俯仰角（度），机位方向 y 分量 = sin(pitch)，正值表示相机高于目标点（俯视车身）。
       // dist 不在此表固定，仍按可见包围盒在屏幕上的投影占屏比动态定距。
       var CASE_VIEW_ANGLE = {
-        P13:   { yaw: 44,  pitch: 2.2,  name: 'P档三分屏·低趴左前3/4' },
-        P7:    { yaw: 44,  pitch: 2.2,  name: 'P档七分屏·低趴左前3/4' },
-        PFull: { yaw: 44,  pitch: 2.2,  name: 'P档全屏·低趴左前3/4' },
+        P13:   { yaw: 42.0, pitch: 5.0,  name: 'P档三分屏·左前3/4微俯视' },
+        P7:    { yaw: 36.8, pitch: 6.8,  name: 'P档七分屏·左前3/4微俯视' },
+        PFull: { yaw: 42.0, pitch: 5.0,  name: 'P档全屏·左前3/4微俯视' },
         N13:   { yaw: 180, pitch: 12.0, name: '非P档三分屏·正车尾抬高12°' },
         N7:    { yaw: 160, pitch: 12.0, name: '非P档七分屏·左后3/4（图三）' },
         NFull: { yaw: 145, pitch: 14.0, name: '非P档全屏·左后3/4（图二）' }
       };
+      var PARKED_WIDTH = { P13: 0.94, P7: 0.745, PFull: 0.58 };
+      var PARKED_OFF = {
+        P13:   { x: -0.075, y: -0.065 },
+        P7:    { x: -0.130, y: 0.015 },
+        PFull: { x: -0.080, y: 0.085 }
+      };
+      var PARKED_DEFAULTS = {
+        P13:   { yaw: 42.0, pitch: 5.0, width: 0.94,  offX: -0.075, offY: -0.065 },
+        P7:    { yaw: 36.8, pitch: 6.8, width: 0.745, offX: -0.130, offY: 0.015 },
+        PFull: { yaw: 42.0, pitch: 5.0, width: 0.58,  offX: -0.080, offY: 0.085 }
+      };
+      // 打开设置抽屉时的专属视角（2/3 屏为实调参数，全屏与 1/3 屏按同构图比例适配）
+      var DRAWER_CAM_PRESETS = {
+        P7:    { yaw: 42.0, pitch: 5.0, width: 0.66, offX: -0.225, offY: 0.000 },
+        PFull: { yaw: 42.0, pitch: 5.0, width: 0.48, offX: -0.185, offY: 0.020 },
+        P13:   { yaw: 42.0, pitch: 5.0, width: 0.72, offX: -0.210, offY: -0.020 }
+      };
+      var drawerCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      var drawerCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
       function caseViewAngleOf(k) { return CASE_VIEW_ANGLE[k] || CASE_VIEW_ANGLE.P7; }
       function caseViewDir(k) {
         var a = caseViewAngleOf(k);
@@ -7752,21 +7947,36 @@
           caseDefaultTarget[key].copy(c);
           caseDefaultPos[key].copy(c).addScaledVector(caseViewDir(key), d);
         }
-        // P 档三分屏 / 七分屏 / 全屏：恢复之前确认的低趴左前 3/4 视角与占屏比例（P13 0.94 / P7 0.76 / PFull 0.64）
-        var homeDir = new THREE.Vector3(0.70, 0, 0.715).normalize();
-        var phHome = projHalf(homeDir);
+        // P 档三分屏 / 七分屏 / 全屏：左前 3/4 微俯视角与占屏比例（统一走 CASE_VIEW_ANGLE 与 PARKED_WIDTH）
         function putParked(k, width) {
+          var ang = caseViewAngleOf(k);
+          var ry = ang.yaw * Math.PI / 180, rp = ang.pitch * Math.PI / 180;
+          var hDir = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)).normalize();
+          var phHome = projHalf(hDir);
           var dist = Math.max(phHome.x / (width * tanH), phHome.y / (0.42 * tanV));
-          if (!isFinite(dist) || dist <= 0.001) dist = 6.2;
+          if (!isFinite(dist) || dist <= 0.001) dist = 5.4;
           caseDefaultTarget[k].copy(c);
-          caseDefaultPos[k].copy(c).addScaledVector(homeDir, dist);
-          caseDefaultPos[k].y = c.y + dist * 0.032;
+          caseDefaultPos[k].copy(c).addScaledVector(hDir, dist * Math.cos(rp));
+          caseDefaultPos[k].y = c.y + dist * Math.sin(rp);
           return dist;
         }
-        putParked('P13', 0.94);
-        var d7 = putParked('P7', 0.76);
+        putParked('P13', PARKED_WIDTH.P13);
+        var d7 = putParked('P7', PARKED_WIDTH.P7);
         caseP7Dist = d7;
-        putParked('PFull', 0.64);
+        putParked('PFull', PARKED_WIDTH.PFull);
+        // 同步计算三种屏宽打开设置抽屉时的目标机位
+        ['P13', 'P7', 'PFull'].forEach(function (dk) {
+          var dc = DRAWER_CAM_PRESETS[dk];
+          if (!dc) return;
+          var ry = dc.yaw * Math.PI / 180, rp = dc.pitch * Math.PI / 180;
+          var hDir = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)).normalize();
+          var ph = projHalf(hDir);
+          var dist = Math.max(ph.x / (dc.width * tanH), ph.y / (0.42 * tanV));
+          if (!isFinite(dist) || dist <= 0.001) dist = 5.4;
+          drawerCamTarget[dk].copy(c);
+          drawerCamPos[dk].copy(c).addScaledVector(hDir, dist * Math.cos(rp));
+          drawerCamPos[dk].y = c.y + dist * Math.sin(rp);
+        });
         // 非 P 档（正车尾 180° / 车尾偏 20°）：距离沿用历史定距公式
         var dNonP = Math.max(sz.length() / 2 * 2.6, 3) * 1.3;
         put('N13', dNonP);
@@ -7857,6 +8067,7 @@
         if (ambientLight && preChargeAmbient !== null) { ambientLight.intensity = preChargeAmbient; preChargeAmbient = null; }
         if (mainLight && preChargeMain !== null) { mainLight.intensity = preChargeMain; preChargeMain = null; }
         restoreChargeEnvIntensity(); // v42：恢复全车材质 envMapIntensity（充电场景置 0，离开/退出还原）
+        if (typeof tunePaintFinish === 'function') tunePaintFinish(currentSkyKey);
         if (carLightApply) carLightApply(true); // v42：恢复车灯（受用户设置 lightSwitchOn 约束，开关关闭则不亮）
         if (NATIVE && typeof AndroidFilament !== 'undefined') AndroidFilament.setLight(lightSwitchOn); // v42：原生侧车灯同步恢复
         // v1.57：恢复进入充电场景前的普通场景环境（纯黑环境仅在充电场景激活期间生效，不影响普通场景）
@@ -7892,6 +8103,7 @@
         if (preChargeEnv === undefined) preChargeEnv = scene.environment;
         scene.environment = null;
         backupChargeEnvIntensity(); // v42：全车材质 envMapIntensity → 0（无 IBL 间接光照）
+        if (typeof tunePaintFinish === 'function') tunePaintFinish(currentSkyKey);
         if (water) {
           water.material.envMapIntensity = 0;
           water.material.color.set(0x14382b);
@@ -8152,7 +8364,7 @@
         } catch (eCV) { return null; }
         while (yawDeg <= -180) yawDeg += 360;
         while (yawDeg > 180) yawDeg -= 360;
-        if (!(dist > 0.5) || !isFinite(yawDeg) || !isFinite(pitchDeg)) return null;
+        if (!(dist >= 2.2 && dist <= 25) || !isFinite(yawDeg) || !isFinite(pitchDeg) || pitchDeg < -2 || pitchDeg > 85) return null;
         return { yaw: Math.round(yawDeg * 100) / 100, pitch: Math.round(pitchDeg * 100) / 100, dist: Math.round(dist * 1000) / 1000 };
       }
       function rememberCurrentView() {
@@ -8484,12 +8696,72 @@
         applySavedTrimsToModel();
         // v2.2.4：车轮转动动画初始化（GLB 内置 WheelSpin_* clip，默认 timeScale=0 静止）
         initWheelSpin(gltf);
-        if (!NATIVE && typeof addContactShadow === 'function') addContactShadow(scene, getVisibleBounds(model));
         if (water) water.visible = false;
         if (reflectPlane) reflectPlane.visible = false;
         if (reflection) reflection.visible = false;
         if (contactShadow) { contactShadow.outer.visible = false; contactShadow.inner.visible = false; }
-        window.__p7 = { scene: scene, model: model, renderer: renderer, camera: camera, paint: function () { return paintMeshes; } };
+        try {
+          if (!NATIVE && typeof addContactShadow === 'function') addContactShadow(scene, getVisibleBounds(model));
+        } catch (eCS) { console.error('[SHADOW] addContactShadow fail ' + (eCS && eCS.message)); }
+        window.__p7 = { scene: scene, model: model, renderer: renderer, camera: camera, controls: controls, paint: function () { return paintMeshes; } };
+        window.__p7CamTune = {
+          get: function () {
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            var a = caseViewAngleOf(k);
+            var off = PARKED_OFF[k] || PARKED_OFF.P7;
+            var tgt = caseDefaultTarget[k] || controls.target;
+            var pos = caseDefaultPos[k] || camera.position;
+            return { caseKey: k, yaw: a.yaw, pitch: a.pitch, width: PARKED_WIDTH[k], offX: off.x, offY: off.y, dist: +pos.distanceTo(tgt).toFixed(3) };
+          },
+          set: function (o) {
+            if (!o) return;
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            if (isFinite(o.yaw)) CASE_VIEW_ANGLE[k].yaw = +o.yaw;
+            if (isFinite(o.pitch)) CASE_VIEW_ANGLE[k].pitch = +o.pitch;
+            if (isFinite(o.width)) PARKED_WIDTH[k] = +o.width;
+            var off = PARKED_OFF[k] || (PARKED_OFF[k] = { x: -0.105, y: 0.08 });
+            if (isFinite(o.offX)) off.x = +o.offX;
+            if (isFinite(o.offY)) off.y = +o.offY;
+            computeAllCasePoses();
+            if (isP && !chargeSceneActive && !doorLinkActive) {
+              isTweening = false;
+              camera.position.copy(caseDefaultPos[k]);
+              controls.target.copy(caseDefaultTarget[k]);
+              controls.update();
+              window._p7OffX = off.x * window.innerWidth;
+              window._p7OffY = off.y * window.innerHeight;
+              camera.setViewOffset(window.innerWidth, window.innerHeight, window._p7OffX - minimapCamShiftPx(), window._p7OffY, window.innerWidth, window.innerHeight);
+            }
+            return this.get();
+          },
+          readLive: function () {
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            var tgt = controls.target;
+            var v = camera.position.clone().sub(tgt);
+            var d = v.length();
+            var horiz = Math.hypot(v.x, v.z);
+            var yaw = +(Math.atan2(v.x, v.z) * 180 / Math.PI).toFixed(1);
+            var pitch = +(Math.atan2(v.y, horiz) * 180 / Math.PI).toFixed(1);
+            var defD = caseDefaultPos[k] ? caseDefaultPos[k].distanceTo(caseDefaultTarget[k]) : d;
+            var width = +(PARKED_WIDTH[k] * (defD / Math.max(d, 0.5))).toFixed(3);
+            width = Math.max(0.45, Math.min(1.25, width));
+            var off = PARKED_OFF[k] || PARKED_OFF.P7;
+            return { caseKey: k, yaw: yaw, pitch: pitch, width: width, offX: off.x, offY: off.y, dist: +d.toFixed(3) };
+          },
+          reset: function () {
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            var d = PARKED_DEFAULTS[k] || PARKED_DEFAULTS.P7;
+            CASE_VIEW_ANGLE[k].yaw = d.yaw;
+            CASE_VIEW_ANGLE[k].pitch = d.pitch;
+            PARKED_WIDTH[k] = d.width;
+            PARKED_OFF[k] = { x: d.offX, y: d.offY };
+            return this.set({});
+          }
+        };
         console.log('WHEELSPIN env NATIVE=' + NATIVE + ' modelVisible=' + !!(model && model.visible) + ' nativeApi=' + (typeof AndroidFilament !== 'undefined' ? Object.getOwnPropertyNames(AndroidFilament).join(',') : 'none'));
         if (NATIVE && reflection) reflection.visible = false; // 原生模式下隐藏 Three.js 倒影，避免遮挡 Filament 车模
         if (NATIVE && water) water.visible = false; // 原生模式下隐藏水面网格，避免遮挡 Filament 车模底部
@@ -8510,16 +8782,24 @@
 
         // v2.2.2 修复：位姿缺失时 copy(undefined) 会抛 TypeError，把 onLoad 后半段（灯光/交互绑定）全部中断，
         // 因此改为先校验再应用，缺失则回退 homePos（加载前的自适应机位）。
+        // 清除模型加载完成前可能残留的无效缓动/门恢复状态，防止加载后被拉回 (0,0,0) 车底
+        isTweening = false;
+        doorLinkRestoreActive = false;
         var _loadKey = getCaseKey();
         var _lp = effectiveCasePos(_loadKey), _lt = effectiveCaseTarget(_loadKey);
-        if (_lp && _lt && isFinite(_lp.x)) {
+        if (!_lp || !_lt || !isFinite(_lp.x) || _lp.distanceTo(_lt) < 1.2 || _lp.y < 0.2) {
+          _lp = caseDefaultPos[_loadKey]; _lt = caseDefaultTarget[_loadKey];
+        }
+        if (_lp && _lt && isFinite(_lp.x) && _lp.distanceTo(_lt) >= 1.2 && _lp.y >= 0.2) {
           camera.position.copy(_lp);
           controls.target.copy(_lt);
         } else {
-          console.log('[CASE] load pose missing k=' + _loadKey + ' → fallback homePos');
+          console.log('[CASE] load pose invalid k=' + _loadKey + ' → fallback homePos');
           camera.position.copy(homePos);
           controls.target.copy(homeTarget);
         }
+        camera.lookAt(controls.target);
+        controls.enabled = !NATIVE && !chargeSceneActive;
         controls.update();
         try { updateViewModeBtns(); } catch (eVMInit) { } // beta44：启动即同步「记忆角度」按钮高亮状态
         updateDoorLinkView(); // v48：模型就绪后若门已开（ADB 同步或手动），立即应用车门联动视角
@@ -9150,6 +9430,8 @@
       window.__applyMinimapCamShift = function () { try { applyDrawerCamShift(true); } catch (e) { } };
       function applyDrawerCamShift(force) {
         if (typeof camera === 'undefined' || !camera) return;
+        // 暮光版在 P 档非充电/非胎压/非车内时，由 animate() 按 drawerRatio 连续混合 setViewOffset，避免跳变
+        if (typeof isP !== 'undefined' && isP && !chargeSceneActive && !LENS.inCar && !LENS.anim && !tpmsOn) return;
         var px = drawerCamShiftTargetPx();
         if (!force && Math.abs(px - DRAWER_CAM_SHIFT_PX) < DRAWER_CAM_SHIFT_EPS) return;
         // v2.3.0beta15：视口尺寸优先取渲染画布实际 CSS 尺寸（与 onResize 写入 camera.aspect 的口径一致）。
@@ -9201,9 +9483,14 @@
       function animateDrawerTo(open) {
         // beta14：抽屉收起（关闭按钮点击 / 拖回收起）即视为关闭车辆状态页——同步退出胎压显示并恢复进入前视角
         if (!open) exitVehiclePage();
-        drawerOpen = open;
+        var changed = (drawerOpen !== !!open);
+        drawerOpen = !!open;
         drawerEl.style.transition = 'none'; // 动画由 JS rAF 驱动（需逐帧联动 3D）
-        drawerAnim = { from: drawerRatio, to: open ? 1 : 0, t0: performance.now(), dur: 260 };
+        drawerAnim = { from: drawerRatio, to: open ? 1 : 0, t0: performance.now(), dur: 360 };
+        // P 档打开/关闭设置面板时，平滑球面运镜至设置面板专属视角并平滑回正
+        if (changed && !NATIVE && isP && !chargeSceneActive && !doorLinkActive && !tpmsOn && !LENS.inCar && !LENS.anim) {
+          beginTween();
+        }
       }
 
       // 拖拽事件：左滑弹出已取消（时钟点击替代），仅展开态浮窗本体单指/鼠标拖回
@@ -10233,10 +10520,7 @@
       if (aboutCloseXBtn) aboutCloseXBtn.addEventListener('click', function () { closeAbout(); });
       if (aboutOverlayEl) aboutOverlayEl.addEventListener('click', function (e) { if (e.target === aboutOverlayEl) closeAbout(); });
       aboutSetTab('about');
-      // 首次启动自动弹出（等首帧布局完成后），5 秒阅读期结束并点击按钮后才算已读
-      if (!aboutAccepted) {
-        setTimeout(function () { if (!aboutAccepted) openAbout({ firstRun: true }); }, 800);
-      }
+      // 暮光版：启动时不再自动弹出 5 秒锁定开源声明窗，可随时在设置顶部「开源声明」卡片中查看
 
       // ---------- v1.48：左上角续航/电量模块（数据源 window.__adbSnapshot；续航标准 WLTP/NEDC 可选，localStorage 持久化） ----------
       // v2.0.7-beta25：主行改为自定义名称（#rangeName），电量条保留；剩余续航移入左下车辆信息模块
@@ -12961,19 +13245,27 @@
         var meta = document.getElementById('songMeta');
         if (!meta) return;
         var vw = window.innerWidth || 0;
-        if (vw < 10) return;                       // 切屏瞬间布局未更新，保持上次值
-        var w = Math.round(meta.getBoundingClientRect().width || meta.offsetWidth || 0);
-        if (!(w > 0)) return;
-        var mmR = minimapVisibleRightPx();
-        var availL = mmR > 4 ? mmR : 0;            // 可用区间左界：小地图右边缘（未开则全屏）
-        var pad = Math.round(Math.min(vw * 0.01, 24));
-        var left = Math.round(availL + (vw - availL - w) / 2);
-        var maxLeft = Math.round(vw - w - pad);
-        if (maxLeft < pad) maxLeft = Math.max(0, Math.round(vw - w));
-        if (left < pad) left = pad;
-        if (left > maxLeft) left = maxLeft;        // 区间比卡片还窄时贴右缘兜底
-        meta.style.left = left + 'px';
-        meta.style.right = 'auto';                 // 原 CSS 为 right:1.5vw，改左定位后必须清掉右锚点
+        var vh = window.innerHeight || 0;
+        if (vw < 10 || vh < 10) return;            // 切屏瞬间布局未更新，保持上次值
+        var mode = (typeof getScreenMode === 'function') ? getScreenMode() : 'full';
+        var edge = Math.round(vw * (mode === '13' ? 0.055 : 0.036));
+        // 计算左下角快捷栏展开时的右边界，保证 1/3 屏展开也不与右下音乐播放器重叠
+        var qeRight = edge;
+        var qeRow = document.getElementById('quickEntryRow');
+        if (qeRow) {
+          var btns = qeRow.querySelectorAll('.quickEntryBtn');
+          var cnt = btns.length || 5;
+          var btnW = btns.length ? Math.round(btns[0].getBoundingClientRect().width || 0) : 0;
+          if (!(btnW > 20)) btnW = Math.round(vh * (mode === '13' ? 0.056 : 0.07));
+          var gap = Math.round(vh * (mode === '13' ? 0.007 : 0.010));
+          qeRight = edge + cnt * btnW + Math.max(0, cnt - 1) * gap;
+        }
+        var baseW = songMetaWidthPx();
+        var maxAvail = Math.max(220, vw - edge - qeRight - 16);
+        var targetW = (mode === '13') ? Math.min(Math.round(vw * 0.46), maxAvail) : Math.min(baseW, maxAvail);
+        meta.style.width = Math.max(220, Math.round(targetW)) + 'px';
+        meta.style.left = 'auto';
+        meta.style.right = edge + 'px';
       }
       window.__syncSongMetaX = syncSongMetaX;
       /* ===================== v2.2.25-beta48 ②：右上角入口收纳（状态持久化） ===================== */
@@ -15161,6 +15453,9 @@
           // v1.55：充电场景激活时目标固定为充电正左侧镜头
           hP = chargeHomePos;
           hT = chargeHomeTarget;
+        } else if (drawerOpen && isP && !doorLinkActive && drawerCamPos[curKey]) {
+          hP = drawerCamPos[curKey];
+          hT = drawerCamTarget[curKey];
         } else {
           // beta44：归位目标优先用该场景记忆视角（caseCustom*），无记忆用代码默认机位；
           //   且 isTweening=false 时不写相机，用户拖到什么角度就保持什么角度（不再有 5 秒自动归位）
@@ -15171,7 +15466,7 @@
         var _twAlpha = 1 - Math.pow(0.92, (_frameDelta || 16.67) / 16.67);
         if (isTweening) {
           // v33：目标防御——hP/hT 必须为有效向量，否则立即结束缓动，杜绝 NaN/undefined 锁死 controls
-          if (hP && hT && isFinite(hP.x) && isFinite(hP.y) && isFinite(hP.z) && isFinite(hT.x) && isFinite(hT.y) && isFinite(hT.z)) {
+          if (hP && hT && isFinite(hP.x) && isFinite(hP.y) && isFinite(hP.z) && isFinite(hT.x) && isFinite(hT.y) && isFinite(hT.z) && hP.distanceTo(hT) >= 1.2 && hP.y >= 0.15) {
             if (!tweenLogged) { tweenLogged = true; console.log('[CASE] tween running target=' + hP.x.toFixed(2) + ',' + hP.y.toFixed(2) + ',' + hP.z.toFixed(2) + ' cam=' + camera.position.x.toFixed(2) + ',' + camera.position.y.toFixed(2) + ',' + camera.position.z.toFixed(2)); }
             if (!window._twCurOff) {
               window._twCurOff = new THREE.Vector3(); window._twTgtOff = new THREE.Vector3();
@@ -15217,6 +15512,21 @@
         } else if (chargeSceneActive) {
           controls.enabled = false;
         } else {
+          // 车底/原点卡死自愈：非车内/非充电/非动画态下，若相机距离过近(<0.85m)或掉入车底(y<0.18m)，自动回默认视角并解锁拖动
+          if (!NATIVE && model && !dMapAnim && !tpmsOn) {
+            var _camDistNow = camera.position.distanceTo(controls.target);
+            if (!isFinite(_camDistNow) || _camDistNow < 0.85 || camera.position.y < 0.18) {
+              console.warn('[CAM_HEAL] abnormal camera pose pos=' + camera.position.toArray().map(function (n) { return (+n).toFixed(2); }).join(',') + ' dist=' + _camDistNow.toFixed(2) + ' -> recover ' + curKey);
+              computeAllCasePoses();
+              var _hp = caseDefaultPos[curKey], _ht = caseDefaultTarget[curKey];
+              if (_hp && _ht && _hp.distanceTo(_ht) >= 1.2) {
+                camera.position.copy(_hp);
+                controls.target.copy(_ht);
+                camera.lookAt(controls.target);
+                controls.enabled = true;
+              }
+            }
+          }
           controls.update();
         }
         // 浮窗展开/收起动画推进（JS 驱动，逐帧联动 3D）
@@ -15229,8 +15539,8 @@
           applyDrawerTransform();
         }
         applyDrawerCamShift(); // v2.2.25-beta26：抽屉比例/分屏模式/视口变化后逐帧对齐视野中心（内部有变化短路）
-        // 暮光构图偏移：抽屉未展开时，P档让车身居中偏右避开左上时钟；充电模式略微偏右下避开左上充电信息
-        if (drawerRatio < 0.02 && !LENS.inCar && !LENS.anim && !tpmsOn && innerWidth && innerHeight) {
+        // 暮光构图偏移：按 drawerRatio 连续混合常规构图与设置面板专属构图，实现无跳变丝滑过渡
+        if (!LENS.inCar && !LENS.anim && !tpmsOn && innerWidth && innerHeight && (drawerRatio < 0.02 || (isP && !chargeSceneActive))) {
           var _narrow = camera.aspect < 1.1;
           var _tDx = 0, _tDy = 0;
           if (chargeSceneActive) {
@@ -15245,8 +15555,15 @@
             _tDx = (_narrow ? -0.05 : -0.165) * innerWidth;
             _tDy = (_narrow ? -0.14 : -0.085) * innerHeight;
           } else if (isP && !doorLinkActive) {
-            _tDx = (_narrow ? -0.033 : -0.1175) * innerWidth;
-            _tDy = (_narrow ? -0.118 : -0.065) * innerHeight;
+            var _pMode = getScreenMode();
+            var _pKey = 'P' + (_pMode === 'full' ? 'Full' : _pMode);
+            var _pOff = PARKED_OFF[_pKey] || PARKED_OFF.P7;
+            var _dCfg = DRAWER_CAM_PRESETS[_pKey] || DRAWER_CAM_PRESETS.P7;
+            var _dr = Math.max(0, Math.min(1, drawerRatio || 0));
+            var _baseDx = _pOff.x * innerWidth, _baseDy = _pOff.y * innerHeight;
+            var _openDx = _dCfg.offX * innerWidth, _openDy = _dCfg.offY * innerHeight;
+            _tDx = _baseDx + (_openDx - _baseDx) * _dr;
+            _tDy = _baseDy + (_openDy - _baseDy) * _dr;
           }
           if (window._p7OffX === undefined) { window._p7OffX = _tDx; window._p7OffY = _tDy; }
           window._p7OffX += (_tDx - window._p7OffX) * _twAlpha;
@@ -15356,6 +15673,7 @@
           }
         } catch (e) { /* 异常保持兜底 */ }
         var sbCss = sbPx / dpr; // 状态栏偏移转 CSS px
+        try { document.documentElement.style.setProperty('--safe-top', Math.round(sbCss) + 'px'); } catch (eST) { }
         function vwPx(v) { return (v / 100) * stdW; } // 七分屏标准宽下 vw→px
         var topW = (mode === '13') ? iw : stdW; // v39：三分屏纵向间距按当前视口宽（原 CSS vw 比例，收紧红绿灯/导航/续航模块间距），其余模式七分屏标准宽
         var topPx = function (baseVw) { return (baseVw / 100 * topW + sbCss) + 'px'; };
@@ -15564,7 +15882,7 @@
           var sk0 = LDB_SCENES[si];
           stByScene[sk0] = sceneDef(sk0);
           touByScene[sk0] = {};
-          for (var tk in DEF) touByScene[sk0][tk] = 1; // v2.4：默认值即生效值
+          for (var tk in DEF) { if (tk !== 'exposure' && tk !== 'carEnv' && tk !== 'carRough' && tk !== 'carMetal') touByScene[sk0][tk] = 1; } // 暮光版：曝光与车漆/轮毂质感由 PAINT_SKY_TUNES 接管，不让旧调试默认值覆盖
         }
         var st = {}, touched = {};
         function curSceneKey() {
@@ -21282,6 +21600,7 @@
 
   function setPrecip(kind) {
     var next = (kind === 'rain' || kind === 'snow') ? kind : 'clear';
+    if (typeof setHorizonWeather === 'function') setHorizonWeather(next);
     if (next === 'clear') {
       if (precipKind !== 'clear' || (wxCanvas && wxCanvas.style.display !== 'none')) {
         dropPrecip();
@@ -21332,6 +21651,15 @@
   function stepPrecip(now) {
     if (!precipObj || !precipSpd || precipKind === 'clear') return;
     if (!wxCtx) return;
+    if (document.body && document.body.classList.contains('charge-scene')) {
+      if (wxCanvas && wxCanvas.style.display !== 'none') {
+        if (wxW > 0 && wxH > 0) wxCtx.clearRect(0, 0, wxW, wxH);
+        wxCanvas.style.display = 'none';
+      }
+      lastStepAt = now;
+      return;
+    }
+    if (wxCanvas && wxCanvas.style.display === 'none') wxCanvas.style.display = 'block';
     var dt = lastStepAt ? (now - lastStepAt) / 1000 : 0.016;
     lastStepAt = now;
     if (!(dt > 0)) dt = 0.016;
@@ -21807,22 +22135,39 @@
           if (rbBottom > 0) top = Math.round(rbBottom + gap);
         } catch (eR) { /* 取不到续航模块就用 clock 底边兜底 */ }
         if (top < 0) top = 0;
-        var left = 0, w = 0;
-        try {
-          var st = document.getElementById('mmStage');
-          var sr = st ? st.getBoundingClientRect() : null;
-          if (sr && sr.width >= 8 && sr.height >= 8) {
-            left = Math.round(sr.left); w = Math.round(sr.width);
-            if (left < 0) left = 0;
-          }
-        } catch (eS) { /* 小地图未启用时走下面兜底宽度 */ }
-        if (!(w >= 8)) {
-          var mv = Number(window.__P7_MINI_VISW || 0);
-          if (!(mv > 0)) mv = vw * 0.30;
-          w = Math.round(Math.max(vw * 0.20, Math.min(mv, vw * 0.94)));
-        }
-        if (!(w >= 8)) w = Math.round(vw * 0.30);
+        var is13 = !!(document.body && document.body.classList.contains('split-13')) || (vw / Math.max(vh, 1) < 1.1);
         var nh = Math.max(118, Math.round(r.height * 1.06));
+        // 暮光版：未开小地图时与左上 #rangeModule 左缘齐平，宽度按卡片高度比例自适应（1/3屏与2/3屏保持同样舒展的宽卡样式，不再被 vw*0.30 压扁裁切）
+        var rmLeft = Math.round(vw * (is13 ? 0.055 : 0.036));
+        try {
+          var rmEl = document.getElementById('rangeModule');
+          var rmR = rmEl ? rmEl.getBoundingClientRect() : null;
+          if (rmR && rmR.left > 4 && rmR.left < vw * 0.25) rmLeft = Math.round(rmR.left);
+        } catch (eRmL) { }
+        var left = rmLeft, w = 0;
+        var mmOpen = false;
+        try {
+          var mvSt = (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.state === 'function') ? window.__MINIMAP_VIEW.state() : null;
+          mmOpen = !!(mvSt && mvSt.on);
+        } catch (eMv) { mmOpen = false; }
+        if (mmOpen) {
+          try {
+            var st = document.getElementById('mmStage');
+            var sr = st ? st.getBoundingClientRect() : null;
+            if (sr && sr.width >= 8 && sr.height >= 8) {
+              left = Math.round(sr.left); w = Math.round(sr.width);
+              if (left < 0) left = 0;
+            }
+          } catch (eS) { }
+        }
+        if (!(w >= 8)) {
+          var maxW = Math.max(240, vw - left * 2);
+          var idealW = Math.round(Math.max(430, nh * 2.08));
+          w = is13 ? Math.round(Math.min(maxW, Math.max(idealW, vw * 0.68))) : Math.round(Math.min(maxW, Math.max(idealW, vw * 0.28)));
+        }
+        // 保证宽高比 >= 1.88，防止窄视口下 --nh 字号过大挤爆距离与路名
+        var maxNh = Math.max(118, Math.round(w / 1.88));
+        if (nh > maxNh) nh = maxNh;
         el.card.style.left = left + 'px';
         el.card.style.top = top + 'px';
         el.card.style.width = w + 'px';
@@ -21858,9 +22203,8 @@
           var minLeft = Math.max(4, cr.left + pad);
           if (baseLeft + dx < minLeft) dx = minLeft - baseLeft;
         }
-        var wStr = targetW.toFixed(2) + 'px';
-        if (bar.style.width !== wStr) bar.style.width = wStr;
-        mod.style.transform = (cardOn && Math.abs(dx) > 0.3) ? ('translateX(' + dx.toFixed(2) + 'px)') : '';
+        // 暮光版：保持 #rangeModule 始终与 --edge 左对齐，避免 1/3 屏导航时被横向平移撞到左上头像
+        mod.style.transform = '';
       }
       window.__p7AlignRangeBar = alignRangeBar;
       /* beta36 r8：底部三项小字两级自适应——放不下先切 metaCompact 紧凑排版（三分屏窗宽 275px 时字号仍可保持 ~18.6px），
@@ -22002,7 +22346,8 @@
       setInterval(function () {
         if (document.body && document.body.classList.contains('nav-card-on')) layout();
       }, 700);
-      window.addEventListener('resize', layout);
+      function onNavResize() { layout(); requestAnimationFrame(layout); setTimeout(layout, 120); }
+      window.addEventListener('resize', onNavResize);
     })();
   </script>
 

@@ -39,6 +39,46 @@ const SKIES = {
   }
 };
 
+// 雨/雪天气统一阴天穹顶：相同厚云层结构，无星空与日出日落暖光，四个时段仅按整体明亮度变化
+const OVERCAST_SKIES = {
+  night: {
+    sky: [[0,'#090d14'],[.56,'#0e141f'],[.76,'#151e2b'],[.90,'#1d2736'],[1,'#253142']],
+    glow: [],
+    haze: '#253142', hazeA: .48, line: .12,
+    cloud: { cover:.78, alpha:.82, lit:'#2b3749', shade:'#0b1018', stretch:2.0, size:1.05, seed:19 },
+    ridge: '#161e29',
+    ground: { far:'#1c2431', mid:'#0d121a', near:'#05070c', sheen:'#4a5b73', sheenA:.10, tex:.14, glint:0, sunDir:[0,.8,-.6] },
+    pool: ['#3b4a60',.04], stars: false, grain: .026
+  },
+  twilight: {
+    sky: [[0,'#27303d'],[.56,'#343f4f'],[.76,'#465263'],[.90,'#586577'],[1,'#6b788a']],
+    glow: [],
+    haze: '#687586', hazeA: .52, line: .14,
+    cloud: { cover:.78, alpha:.88, lit:'#727f91', shade:'#2f3846', stretch:2.0, size:1.05, seed:19 },
+    ridge: '#3c4552',
+    ground: { far:'#55606e', mid:'#2b323c', near:'#12161c', sheen:'#8896a8', sheenA:.14, tex:.14, glint:0, sunDir:[0,.8,-.6] },
+    pool: ['#7d8b9e',.04], stars: false, grain: .024
+  },
+  morning: {
+    sky: [[0,'#576576'],[.56,'#6f7d8e'],[.76,'#8a97a6'],[.90,'#a2aebc'],[1,'#b6c0cc']],
+    glow: [],
+    haze: '#b2bcc8', hazeA: .56, line: .15,
+    cloud: { cover:.78, alpha:.90, lit:'#c2cbd5', shade:'#667382', stretch:2.0, size:1.05, seed:19 },
+    ridge: '#788492',
+    ground: { far:'#96a0ac', mid:'#505964', near:'#232931', sheen:'#c8d2dc', sheenA:.16, tex:.13, glint:0, sunDir:[0,.8,-.6] },
+    pool: ['#c0cad4',.04], stars: false, grain: .022
+  },
+  daylight: {
+    sky: [[0,'#6e7d8f'],[.56,'#8795a5'],[.76,'#a4b0be'],[.90,'#bcc6d1'],[1,'#cfd7e0']],
+    glow: [],
+    haze: '#cad2dc', hazeA: .58, line: .16,
+    cloud: { cover:.78, alpha:.92, lit:'#dce3eb', shade:'#7c8998', stretch:2.0, size:1.05, seed:19 },
+    ridge: '#8f9ba8',
+    ground: { far:'#b1bac4', mid:'#616b76', near:'#2b3139', sheen:'#dfe6ee', sheenA:.18, tex:.13, glint:0, sunDir:[0,.8,-.6] },
+    pool: ['#d6dee6',.04], stars: false, grain: .020
+  }
+};
+
 const hex = c => [parseInt(c.substr(1,2),16),parseInt(c.substr(3,2),16),parseInt(c.substr(5,2),16)];
 const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const smooth = (a,b,v) => { const t = clamp01((v-a)/(b-a)); return t*t*(3-2*t); };
@@ -84,9 +124,191 @@ function getGrain() {
 }
 
 const skyTexCache = {};
-function buildSkyTexture(key) {
-  if (skyTexCache[key]) return skyTexCache[key];
-  const cfg = SKIES[key] || SKIES.night;
+const overcastEnvCache = {};
+let overcastPmrem = null;
+let envBlendState = null;
+
+// 实时 CubeUV 环境贴图 GPU 线性融合（PMREMGenerator 产出的所有贴图共享同一 2D CubeUV 排布，
+// 单次全屏 quad 混合 <0.2ms，实现车漆/玻璃/轮毂反光随时间与天气 60fps 丝滑过渡）
+function ensureEnvBlend(w, h, type) {
+  if (envBlendState && envBlendState.w === w && envBlendState.h === h && envBlendState.type === type) {
+    return envBlendState;
+  }
+  if (envBlendState) {
+    try { envBlendState.rt.dispose(); envBlendState.snap.dispose(); envBlendState.mat.dispose(); } catch (e) {}
+  }
+  const makeRT = () => {
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      type: type || THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false
+    });
+    rt.texture.mapping = THREE.CubeUVReflectionMapping;
+    rt.texture.encoding = THREE.LinearEncoding;
+    rt.texture.generateMipmaps = false;
+    rt.texture.minFilter = THREE.LinearFilter;
+    rt.texture.magFilter = THREE.LinearFilter;
+    return rt;
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uA: { value: null },
+      uB: { value: null },
+      uMix: { value: 0 }
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D uA, uB; uniform float uMix; varying vec2 vUv; void main(){ gl_FragColor = mix(texture2D(uA, vUv), texture2D(uB, vUv), uMix); }',
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false
+  });
+  const sc = new THREE.Scene();
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  envBlendState = { w, h, type, rt: makeRT(), snap: makeRT(), mat, sc, cam };
+  return envBlendState;
+}
+
+function renderEnvMix(renderer, rtTarget, envA, envB, mixVal) {
+  const prevRT = renderer.getRenderTarget();
+  const prevTM = renderer.toneMapping;
+  const prevEnc = renderer.outputEncoding;
+  const prevAutoClear = renderer.autoClear;
+  try {
+    envBlendState.mat.uniforms.uA.value = envA;
+    envBlendState.mat.uniforms.uB.value = envB;
+    envBlendState.mat.uniforms.uMix.value = mixVal;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.outputEncoding = THREE.LinearEncoding;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(rtTarget);
+    renderer.render(envBlendState.sc, envBlendState.cam);
+  } finally {
+    renderer.setRenderTarget(prevRT);
+    renderer.toneMapping = prevTM;
+    renderer.outputEncoding = prevEnc;
+    renderer.autoClear = prevAutoClear;
+  }
+}
+
+function snapshotEnvMap(renderer, envTex) {
+  if (!renderer || !envTex || !envTex.image || !envTex.image.width || !envTex.image.height) return envTex;
+  try {
+    const st = ensureEnvBlend(envTex.image.width, envTex.image.height, envTex.type);
+    if (envTex === st.rt.texture) {
+      renderEnvMix(renderer, st.snap, st.rt.texture, st.rt.texture, 0);
+      return st.snap.texture;
+    }
+    return envTex;
+  } catch (e) { return envTex; }
+}
+
+function blendEnvMaps(renderer, envA, envB, mixVal) {
+  if (!renderer || !envA || !envB || !envA.image || !envB.image) return null;
+  const w = envB.image.width, h = envB.image.height;
+  if (!(w > 0 && h > 0) || envA.image.width !== w || envA.image.height !== h) return null;
+  try {
+    const st = ensureEnvBlend(w, h, envB.type);
+    renderEnvMix(renderer, st.rt, envA, envB, clamp01(mixVal));
+    st.rt.texture.mapping = THREE.CubeUVReflectionMapping;
+    return st.rt.texture;
+  } catch (e) { return null; }
+}
+
+function buildOvercastEnv(renderer, key, wxKind) {
+  if (!renderer || typeof THREE === 'undefined') return null;
+  const mode = (wxKind === 'snow') ? 'snow' : 'rain';
+  const k = OVERCAST_SKIES[key] ? key : 'daylight';
+  const cacheKey = mode + ':' + k;
+  if (overcastEnvCache[cacheKey]) return overcastEnvCache[cacheKey];
+
+  // 亮度系数按四个时段平滑分级（考虑 sRGB→线性 PBR 曲线，傍晚/夜晚保留充足车身反光层次）
+  const lumBySky = { daylight: 1.00, morning: 0.86, twilight: 0.72, night: 0.50 };
+  const lum = lumBySky[k] || 0.82;
+  const isSnow = (mode === 'snow');
+  // 使用与 2K 晴天 HDR 相同的 2048×1024 尺寸，确保 PMREM CubeUV 贴图块排布像素级对齐，支持晴↔雨↔雪 GPU 无缝融合
+  const w = 2048, h = 1024, hy = 512;
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+
+  const rgb = (r, gr, b) => {
+    const cl = v => Math.max(0, Math.min(255, Math.round(v)));
+    return `rgb(${cl(r * lum)},${cl(gr * lum)},${cl(b * lum)})`;
+  };
+
+  // 上半球：阴天柔和柔光箱天空（雪天偏清冷银白，雨天偏冷灰蓝）
+  const topGrad = g.createLinearGradient(0, 0, 0, hy);
+  if (isSnow) {
+    topGrad.addColorStop(0.00, rgb(148, 162, 178));
+    topGrad.addColorStop(0.55, rgb(186, 198, 212));
+    topGrad.addColorStop(0.86, rgb(222, 232, 242));
+    topGrad.addColorStop(1.00, rgb(238, 244, 250));
+  } else {
+    topGrad.addColorStop(0.00, rgb(118, 134, 152));
+    topGrad.addColorStop(0.55, rgb(156, 170, 186));
+    topGrad.addColorStop(0.86, rgb(198, 210, 222));
+    topGrad.addColorStop(1.00, rgb(216, 225, 235));
+  }
+  g.fillStyle = topGrad;
+  g.fillRect(0, 0, w, hy);
+
+  // 阴天云层明暗起伏（给引擎盖与车顶留出自然流动的柔和反光带）
+  const noise = makeNoise(isSnow ? 31 : 19);
+  for (let i = 0; i < 6; i++) {
+    const cx = ((i + 0.35) / 6) * w;
+    const cy = hy * (0.28 + 0.42 * noise(i * 1.7, 0.5));
+    const rx = w * (0.16 + 0.08 * (i % 2));
+    const ry = hy * 0.24;
+    g.save();
+    g.translate(cx, cy);
+    g.scale(rx, ry);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    const hi = isSnow ? 245 : 228;
+    rg.addColorStop(0, `rgba(${Math.round(hi * lum)},${Math.round((hi + 4) * lum)},${Math.round((hi + 8) * lum)},0.28)`);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+
+  // 下半球：雨天偏深湿润柏油地面反射（压出车身腰线层次），雪天偏浅雪地漫反射
+  const botGrad = g.createLinearGradient(0, hy, 0, h);
+  if (isSnow) {
+    botGrad.addColorStop(0.00, rgb(192, 202, 214));
+    botGrad.addColorStop(0.22, rgb(124, 134, 148));
+    botGrad.addColorStop(1.00, rgb(54, 62, 74));
+  } else {
+    botGrad.addColorStop(0.00, rgb(156, 166, 178));
+    botGrad.addColorStop(0.18, rgb(66, 74, 86));
+    botGrad.addColorStop(1.00, rgb(22, 28, 36));
+  }
+  g.fillStyle = botGrad;
+  g.fillRect(0, hy, w, h - hy);
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.encoding = THREE.sRGBEncoding;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.needsUpdate = true;
+  if (!overcastPmrem) {
+    overcastPmrem = new THREE.PMREMGenerator(renderer);
+    overcastPmrem.compileEquirectangularShader();
+  }
+  const envTex = overcastPmrem.fromEquirectangular(tex).texture;
+  tex.dispose();
+  overcastEnvCache[cacheKey] = envTex;
+  return envTex;
+}
+
+function buildSkyTexture(key, overcast) {
+  const cacheKey = overcast ? ('overcast:' + key) : key;
+  if (skyTexCache[cacheKey]) return skyTexCache[cacheKey];
+  const table = overcast ? OVERCAST_SKIES : SKIES;
+  const cfg = table[key] || table.night;
   const w = 2048, h = 1024, y = 512;
   const cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
@@ -209,7 +431,7 @@ function buildSkyTexture(key) {
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
-  skyTexCache[key] = tex;
+  skyTexCache[cacheKey] = tex;
   return tex;
 }
 
@@ -218,6 +440,8 @@ let skyDomePrevMesh = null;
 let groundMesh = null;
 let groundUniforms = null;
 let currentHorizonKey = null;
+let currentHorizonOvercast = false;
+let currentWeatherKind = 'clear';
 let skyTransT = 1;
 const SKY_TRANS_DUR = 1.1;
 let gFrom = null, gTo = null;
@@ -456,12 +680,25 @@ function initHorizon3D(scene) {
   scene.add(chargeSweepTopLight);
 }
 
-function paintHorizon(key) {
+function setHorizonWeather(kind) {
+  const next = (kind === 'rain' || kind === 'snow') ? kind : 'clear';
+  const nextOvercast = (next === 'rain' || next === 'snow');
+  const changed = (next !== currentWeatherKind);
+  currentWeatherKind = next;
+  if (changed && currentHorizonKey) {
+    if (nextOvercast !== currentHorizonOvercast) paintHorizon(currentHorizonKey, true);
+    if (typeof window.__p7OnWeatherChange === 'function') window.__p7OnWeatherChange(next);
+  }
+}
+
+function paintHorizon(key, force) {
   const k = SKIES[key] ? key : 'night';
-  const cfg = SKIES[k];
-  const nextTex = buildSkyTexture(k);
+  const overcast = (currentWeatherKind === 'rain' || currentWeatherKind === 'snow');
+  const cfg = (overcast ? OVERCAST_SKIES[k] : SKIES[k]) || SKIES.night;
+  const nextTex = buildSkyTexture(k, overcast);
   if (!currentHorizonKey || !groundUniforms || !skyDomeMesh) {
     currentHorizonKey = k;
+    currentHorizonOvercast = overcast;
     skyTransT = 1;
     if (skyDomeMesh && skyDomeMesh.material) {
       skyDomeMesh.material.map = nextTex;
@@ -484,8 +721,9 @@ function paintHorizon(key) {
     }
     return;
   }
-  if (k === currentHorizonKey) return;
+  if (!force && k === currentHorizonKey && overcast === currentHorizonOvercast) return;
   currentHorizonKey = k;
+  currentHorizonOvercast = overcast;
 
   // Crossfade sky dome from current dominant sky texture -> new sky texture
   if (skyDomePrevMesh && skyDomeMesh) {
@@ -621,46 +859,64 @@ function updateHorizonFrame(camera, dt) {
 }
 
 function addContactShadow(scene, box) {
+  // 纯像素级 SDF 柔边环境光遮蔽阴影：不依赖 ctx.roundRect / ctx.filter（兼容老版本车机 Android WebView）
+  const W = 256, H = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 512; canvas.height = 1024;
+  canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#010104';
-  function oval(x, y, rx, ry, blur, opacity) {
-    ctx.save();
-    ctx.filter = 'blur(' + blur + 'px)';
-    ctx.globalAlpha = opacity;
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  const img = ctx.createImageData(W, H);
+  const d = img.data;
+
+  // 归一化坐标系 u,v ∈ [-1, 1]（车宽沿 u，车长沿 v）
+  function sdRoundRect(px, py, bx, by, r) {
+    const qx = Math.abs(px) - bx + r;
+    const qy = Math.abs(py) - by + r;
+    const ox = Math.max(qx, 0), oy = Math.max(qy, 0);
+    return Math.hypot(ox, oy) + Math.min(Math.max(qx, qy), 0) - r;
   }
-  function pill(x, y, w, h, r, blur, opacity) {
-    ctx.save();
-    ctx.filter = 'blur(' + blur + 'px)';
-    ctx.globalAlpha = opacity;
-    ctx.beginPath();
-    ctx.roundRect(x - w / 2, y - h / 2, w, h, r);
-    ctx.fill();
-    ctx.restore();
+
+  const wheels = [
+    [-0.32, -0.30], [0.32, -0.30],
+    [-0.32,  0.30], [0.32,  0.30]
+  ];
+
+  for (let y = 0; y < H; y++) {
+    const v = ((y + 0.5) / H) * 2 - 1;
+    for (let x = 0; x < W; x++) {
+      const u = ((x + 0.5) / W) * 2 - 1;
+      // 1) 车身主底盘柔和 SDF（外围柔光晕 + 中层底盘影 + 核心深度）
+      const sdBody = sdRoundRect(u, v, 0.36, 0.49, 0.22);
+      const sdCore = sdRoundRect(u, v, 0.28, 0.41, 0.18);
+      const outer = Math.exp(-Math.pow(Math.max(0, sdBody + 0.04) / 0.26, 2)) * 0.26;
+      const mid   = Math.exp(-Math.pow(Math.max(0, sdBody + 0.02) / 0.13, 2)) * 0.38;
+      const core  = Math.exp(-Math.pow(Math.max(0, sdCore)        / 0.09, 2)) * 0.36;
+
+      // 2) 四轮触地柔影（宽柔高斯，自然融进车身底影，不突兀）
+      let wheelAO = 0;
+      for (let wi = 0; wi < 4; wi++) {
+        const du = (u - wheels[wi][0]) / 0.13;
+        const dv = (v - wheels[wi][1]) / 0.11;
+        wheelAO += Math.exp(-(du * du + dv * dv)) * 0.22;
+      }
+
+      // 3) 边缘径向渐隐，确保阴影平面边界完全不可见
+      const edgeR = Math.hypot(u, v);
+      const fade = 1 - smooth(0.58, 0.98, edgeR);
+      const alpha = Math.min(0.82, (outer + mid + core + wheelAO)) * fade;
+
+      const idx = (y * W + x) * 4;
+      d[idx]     = 2;
+      d[idx + 1] = 4;
+      d[idx + 2] = 8;
+      d[idx + 3] = Math.round(alpha * 255);
+    }
   }
-  oval(252, 514, 132, 310, 44, .34);
-  pill(256, 512, 186, 510, 82, 22, .68);
-  pill(256, 512, 152, 460, 66, 10, .86);
-  for (const x of [174, 338]) for (const y of [356, 668]) oval(x, y, 22, 34, 6, .95);
-  ctx.save();
-  ctx.globalCompositeOperation = 'destination-in';
-  ctx.translate(256, 512);
-  ctx.scale(256, 512);
-  const mask = ctx.createRadialGradient(0, 0, 0.55, 0, 0, 0.98);
-  mask.addColorStop(0, 'rgba(0,0,0,1)');
-  mask.addColorStop(0.75, 'rgba(0,0,0,0.65)');
-  mask.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = mask;
-  ctx.fillRect(-1, -1, 2, 2);
-  ctx.restore();
+  ctx.putImageData(img, 0, 0);
 
   const size = box.getSize(new THREE.Vector3());
   const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 2.45, size.z * 1.92), mat);
