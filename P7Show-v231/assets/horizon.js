@@ -42,13 +42,13 @@ const SKIES = {
 // 雨/雪天气统一阴天穹顶：相同厚云层结构，无星空与日出日落暖光，四个时段仅按整体明亮度变化
 const OVERCAST_SKIES = {
   night: {
-    sky: [[0,'#090d14'],[.56,'#0e141f'],[.76,'#151e2b'],[.90,'#1d2736'],[1,'#253142']],
+    sky: [[0,'#0e1522'],[.56,'#151f30'],[.76,'#1f2c40'],[.90,'#29384e'],[1,'#33445c']],
     glow: [],
-    haze: '#253142', hazeA: .48, line: .12,
-    cloud: { cover:.78, alpha:.82, lit:'#2b3749', shade:'#0b1018', stretch:2.0, size:1.05, seed:19 },
-    ridge: '#161e29',
-    ground: { far:'#1c2431', mid:'#0d121a', near:'#05070c', sheen:'#4a5b73', sheenA:.10, tex:.14, glint:0, sunDir:[0,.8,-.6] },
-    pool: ['#3b4a60',.04], stars: false, grain: .026
+    haze: '#33445c', hazeA: .50, line: .14,
+    cloud: { cover:.78, alpha:.84, lit:'#3c4d66', shade:'#111824', stretch:2.0, size:1.05, seed:19 },
+    ridge: '#1f2a3a',
+    ground: { far:'#273344', mid:'#151d29', near:'#090d14', sheen:'#5e7390', sheenA:.14, tex:.14, glint:0, sunDir:[0,.8,-.6] },
+    pool: ['#4c607c',.05], stars: false, grain: .024
   },
   twilight: {
     sky: [[0,'#27303d'],[.56,'#343f4f'],[.76,'#465263'],[.90,'#586577'],[1,'#6b788a']],
@@ -226,10 +226,19 @@ function buildOvercastEnv(renderer, key, wxKind) {
   const cacheKey = mode + ':' + k;
   if (overcastEnvCache[cacheKey]) return overcastEnvCache[cacheKey];
 
-  // 亮度系数按四个时段平滑分级（考虑 sRGB→线性 PBR 曲线，傍晚/夜晚保留充足车身反光层次）
-  const lumBySky = { daylight: 1.00, morning: 0.86, twilight: 0.72, night: 0.50 };
-  const lum = lumBySky[k] || 0.82;
+  // 保持接近正午的反射能量与高光对比度，让车漆在昼夜阴雨雪下都维持通透清漆质感（避免夜晚变暗发灰成磨砂），仅微调冷暖氛围色调
   const isSnow = (mode === 'snow');
+  const lumBySky = isSnow
+    ? { daylight: 1.00, morning: 0.96, twilight: 0.90, night: 0.86 }
+    : { daylight: 1.00, morning: 0.93, twilight: 0.85, night: 0.78 };
+  const tintBySky = {
+    daylight: [1.00, 1.00, 1.00],
+    morning:  [0.98, 1.00, 1.03],
+    twilight: [0.95, 0.97, 1.05],
+    night:    [0.88, 0.94, 1.08]
+  };
+  const lum = lumBySky[k] || 0.90;
+  const tint = tintBySky[k] || [1, 1, 1];
   // 使用与 2K 晴天 HDR 相同的 2048×1024 尺寸，确保 PMREM CubeUV 贴图块排布像素级对齐，支持晴↔雨↔雪 GPU 无缝融合
   const w = 2048, h = 1024, hy = 512;
   const cv = document.createElement('canvas');
@@ -238,54 +247,55 @@ function buildOvercastEnv(renderer, key, wxKind) {
 
   const rgb = (r, gr, b) => {
     const cl = v => Math.max(0, Math.min(255, Math.round(v)));
-    return `rgb(${cl(r * lum)},${cl(gr * lum)},${cl(b * lum)})`;
+    return `rgb(${cl(r * lum * tint[0])},${cl(gr * lum * tint[1])},${cl(b * lum * tint[2])})`;
   };
 
-  // 上半球：阴天柔和柔光箱天空（雪天偏清冷银白，雨天偏冷灰蓝）
+  // 上半球：阴天柔和柔光箱天空（保留清晰天际明暗反差，使清漆层呈现通透高光带而非灰蒙磨砂）
   const topGrad = g.createLinearGradient(0, 0, 0, hy);
   if (isSnow) {
-    topGrad.addColorStop(0.00, rgb(148, 162, 178));
-    topGrad.addColorStop(0.55, rgb(186, 198, 212));
-    topGrad.addColorStop(0.86, rgb(222, 232, 242));
-    topGrad.addColorStop(1.00, rgb(238, 244, 250));
+    topGrad.addColorStop(0.00, rgb(132, 148, 168));
+    topGrad.addColorStop(0.48, rgb(184, 198, 214));
+    topGrad.addColorStop(0.84, rgb(232, 240, 248));
+    topGrad.addColorStop(1.00, rgb(250, 253, 255));
   } else {
-    topGrad.addColorStop(0.00, rgb(118, 134, 152));
-    topGrad.addColorStop(0.55, rgb(156, 170, 186));
-    topGrad.addColorStop(0.86, rgb(198, 210, 222));
-    topGrad.addColorStop(1.00, rgb(216, 225, 235));
+    topGrad.addColorStop(0.00, rgb(110, 128, 148));
+    topGrad.addColorStop(0.50, rgb(156, 172, 190));
+    topGrad.addColorStop(0.85, rgb(208, 218, 230));
+    topGrad.addColorStop(1.00, rgb(232, 240, 248));
   }
   g.fillStyle = topGrad;
   g.fillRect(0, 0, w, hy);
 
-  // 阴天云层明暗起伏（给引擎盖与车顶留出自然流动的柔和反光带）
+  // 阴天云层明暗起伏 + 顶部柔光反光带（让引擎盖、车顶与腰线在昼夜均有清晰通透的漆面流动高光）
   const noise = makeNoise(isSnow ? 31 : 19);
   for (let i = 0; i < 6; i++) {
     const cx = ((i + 0.35) / 6) * w;
-    const cy = hy * (0.28 + 0.42 * noise(i * 1.7, 0.5));
-    const rx = w * (0.16 + 0.08 * (i % 2));
-    const ry = hy * 0.24;
+    const cy = hy * (0.26 + 0.40 * noise(i * 1.7, 0.5));
+    const rx = w * (0.15 + 0.07 * (i % 2));
+    const ry = hy * 0.20;
     g.save();
     g.translate(cx, cy);
     g.scale(rx, ry);
     const rg = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-    const hi = isSnow ? 245 : 228;
-    rg.addColorStop(0, `rgba(${Math.round(hi * lum)},${Math.round((hi + 4) * lum)},${Math.round((hi + 8) * lum)},0.28)`);
+    const hi = isSnow ? 252 : 238;
+    const cl = v => Math.max(0, Math.min(255, Math.round(v)));
+    rg.addColorStop(0, `rgba(${cl(hi * lum * tint[0])},${cl(hi * lum * tint[1])},${cl(Math.min(255, (hi + 4) * lum * tint[2]))},0.36)`);
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = rg;
     g.fillRect(-1, -1, 2, 2);
     g.restore();
   }
 
-  // 下半球：雨天偏深湿润柏油地面反射（压出车身腰线层次），雪天偏浅雪地漫反射
+  // 下半球：深色地面对比（突出车身腰线立体感与清漆反光层次）
   const botGrad = g.createLinearGradient(0, hy, 0, h);
   if (isSnow) {
-    botGrad.addColorStop(0.00, rgb(192, 202, 214));
-    botGrad.addColorStop(0.22, rgb(124, 134, 148));
-    botGrad.addColorStop(1.00, rgb(54, 62, 74));
+    botGrad.addColorStop(0.00, rgb(186, 198, 212));
+    botGrad.addColorStop(0.20, rgb(96, 108, 124));
+    botGrad.addColorStop(1.00, rgb(32, 40, 52));
   } else {
     botGrad.addColorStop(0.00, rgb(156, 166, 178));
-    botGrad.addColorStop(0.18, rgb(66, 74, 86));
-    botGrad.addColorStop(1.00, rgb(22, 28, 36));
+    botGrad.addColorStop(0.18, rgb(62, 70, 82));
+    botGrad.addColorStop(1.00, rgb(20, 26, 34));
   }
   g.fillStyle = botGrad;
   g.fillRect(0, hy, w, h - hy);
@@ -437,6 +447,8 @@ function buildSkyTexture(key, overcast) {
 
 let skyDomeMesh = null;
 let skyDomePrevMesh = null;
+let driveFloorMesh = null;
+let driveFloorUniforms = null;
 let groundMesh = null;
 let groundUniforms = null;
 let currentHorizonKey = null;
@@ -445,6 +457,8 @@ let currentWeatherKind = 'clear';
 let skyTransT = 1;
 const SKY_TRANS_DUR = 1.1;
 let gFrom = null, gTo = null;
+let dFrom = null, dTo = null;
+let snowFrom = null, snowTo = null;
 let chargeBackdropMesh = null;
 let chargeFloorMesh = null;
 let chargeBackdropUniforms = null;
@@ -453,9 +467,36 @@ let chargeSweepTopLight = null;
 let chargeWaveClock = 0;
 let skyBlend = 1;
 let chargeBlend = 0;
+let drivingActive = false;
+let driveBlend = 0;
+let snowBlend = 0;
 let plateBright = 1.0;
 let contactShadowMesh = null;
 let horizonMode = 'sky'; // 'sky' | 'charge' | 'sr'
+
+const SNOW_PALETTES = {
+  daylight: { car: '#f7fbff', lift: 0.24 },
+  morning:  { car: '#eef5fc', lift: 0.20 },
+  twilight: { car: '#d5e2f2', lift: 0.16 },
+  night:    { car: '#b6c9e0', lift: 0.14 }
+};
+
+const DRIVE_PALETTES = {
+  daylight: { floor: '#ffffff', floorA: 0.24 },
+  morning:  { floor: '#ffffff', floorA: 0.22 },
+  twilight: { floor: '#a8c6eb', floorA: 0.16 },
+  night:    { floor: '#7fa6d8', floorA: 0.14 }
+};
+function getDrivePalette(key, overcast) {
+  if (overcast) {
+    const isDark = (key === 'night' || key === 'twilight');
+    return {
+      floor: isDark ? '#9bb4d4' : '#ffffff',
+      floorA: isDark ? 0.15 : 0.22
+    };
+  }
+  return DRIVE_PALETTES[key] || DRIVE_PALETTES.night;
+}
 
 function initHorizon3D(scene) {
   if (skyDomeMesh) return;
@@ -500,6 +541,14 @@ function initHorizon3D(scene) {
     sheen: new THREE.Color('#9ab4d6'), pool: new THREE.Color('#8eb0dd'),
     sunDir: new THREE.Vector3(.65, .18, -.74).normalize(), params: new THREE.Vector4(.18, .14, 0, .07)
   };
+
+  window.__p7CarSnowU = window.__p7CarSnowU || {
+    uCarSnow: { value: 0.0 },
+    uCarSnowCol: { value: new THREE.Color('#eef5fc') },
+    uCarSnowLift: { value: 0.16 }
+  };
+  snowFrom = { car: new THREE.Color('#eef5fc'), lift: 0.16 };
+  snowTo = { car: new THREE.Color('#eef5fc'), lift: 0.16 };
 
   groundUniforms = {
     uFar: { value: new THREE.Color('#283a56') },
@@ -577,6 +626,52 @@ function initHorizon3D(scene) {
   groundMesh.position.y = -0.008;
   groundMesh.renderOrder = -50;
   scene.add(groundMesh);
+
+  // D 档透明玻璃地板色板插值缓存与材质（保留 skyDomeMesh 真实穹顶，仅淡出静态地表纹理）
+  dFrom = { floor: new THREE.Color('#7fa6d8'), floorA: 0.14 };
+  dTo = { floor: new THREE.Color('#7fa6d8'), floorA: 0.14 };
+
+  // D 档透明玻璃地板：无静态噪点纹理（消除“轮转地不动”割裂感），仅保留柔和半透玻璃光晕托住车身与阴影
+  driveFloorUniforms = {
+    uColor: { value: new THREE.Color('#ffffff') },
+    uAlpha: { value: 0.22 },
+    uOpacity: { value: 0.0 }
+  };
+  const driveFloorMat = new THREE.ShaderMaterial({
+    uniforms: driveFloorUniforms,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uAlpha, uOpacity;
+      varying vec3 vWorldPos;
+      void main() {
+        float r = length(vWorldPos.xz);
+        // 柔和径向羽化透明玻璃面，边缘完全融入氛围背景，无硬边与静态纹路
+        float radial = 1.0 - smoothstep(2.2, 17.5, r);
+        float innerGlow = exp(-(r * r) / 28.0) * 0.65 + radial * 0.35;
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float fres = pow(1.0 - max(V.y, 0.0), 3.0) * 0.35;
+        float a = clamp((innerGlow + fres * radial) * uAlpha, 0.0, 0.42) * uOpacity;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `
+  });
+  driveFloorMesh = new THREE.Mesh(new THREE.CircleGeometry(24, 64), driveFloorMat);
+  driveFloorMesh.rotation.x = -Math.PI / 2;
+  driveFloorMesh.position.y = -0.007;
+  driveFloorMesh.renderOrder = -45;
+  driveFloorMesh.visible = false;
+  scene.add(driveFloorMesh);
 
   // Studio backlit emerald-green wall + dark floor for charging mode (sweeps front -> rear, tracing roofline & waist)
   chargeBackdropUniforms = {
@@ -719,6 +814,24 @@ function paintHorizon(key, force) {
         gTo.sunDir.copy(groundUniforms.uSunDir.value); gTo.params.copy(groundUniforms.uParams.value);
       }
     }
+    const dp0 = getDrivePalette(k, overcast);
+    if (driveFloorUniforms) {
+      driveFloorUniforms.uColor.value.set(dp0.floor);
+      driveFloorUniforms.uAlpha.value = dp0.floorA;
+      if (dTo) {
+        dTo.floor.copy(driveFloorUniforms.uColor.value);
+        dTo.floorA = dp0.floorA;
+      }
+    }
+    const sp0 = SNOW_PALETTES[k] || SNOW_PALETTES.daylight;
+    if (window.__p7CarSnowU) {
+      window.__p7CarSnowU.uCarSnowCol.value.set(sp0.car);
+      window.__p7CarSnowU.uCarSnowLift.value = sp0.lift;
+    }
+    if (snowTo) {
+      snowTo.car.set(sp0.car);
+      snowTo.lift = sp0.lift;
+    }
     return;
   }
   if (!force && k === currentHorizonKey && overcast === currentHorizonOvercast) return;
@@ -755,6 +868,20 @@ function paintHorizon(key, force) {
     gTo.sunDir.set(cfg.ground.sunDir[0], cfg.ground.sunDir[1], cfg.ground.sunDir[2]).normalize();
     gTo.params.set(cfg.ground.sheenA, cfg.ground.tex, cfg.ground.glint, cfg.pool[1]);
   }
+  const dpNext = getDrivePalette(k, overcast);
+  if (dFrom && dTo && driveFloorUniforms) {
+    dFrom.floor.copy(driveFloorUniforms.uColor.value);
+    dFrom.floorA = driveFloorUniforms.uAlpha.value;
+    dTo.floor.set(dpNext.floor);
+    dTo.floorA = dpNext.floorA;
+  }
+  const spNext = SNOW_PALETTES[k] || SNOW_PALETTES.daylight;
+  if (snowFrom && snowTo && window.__p7CarSnowU) {
+    snowFrom.car.copy(window.__p7CarSnowU.uCarSnowCol.value);
+    snowFrom.lift = window.__p7CarSnowU.uCarSnowLift.value;
+    snowTo.car.set(spNext.car);
+    snowTo.lift = spNext.lift;
+  }
   skyTransT = 0;
 }
 
@@ -764,13 +891,23 @@ function setHorizonMode(mode) {
   if (horizonMode === 'charge' && prev !== 'charge') chargeWaveClock = 0.4;
 }
 
+function setHorizonDriving(on) {
+  drivingActive = !!on;
+}
+
 function updateHorizonFrame(camera, dt) {
   const tgtSky = horizonMode === 'sky' ? 1 : 0;
   const tgtChg = horizonMode === 'charge' ? 1 : 0;
+  const tgtDrive = (horizonMode === 'sky' && drivingActive) ? 1 : 0;
+  const tgtSnow = (horizonMode === 'sky' && currentWeatherKind === 'snow') ? 1 : 0;
   skyBlend += (tgtSky - skyBlend) * Math.min(1, dt * 2.6);
   chargeBlend += (tgtChg - chargeBlend) * Math.min(1, dt * 2.8);
+  driveBlend += (tgtDrive - driveBlend) * Math.min(1, dt * 2.6);
+  snowBlend += (tgtSnow - snowBlend) * Math.min(1, dt * 2.2);
   if (Math.abs(tgtSky - skyBlend) < 0.004) skyBlend = tgtSky;
   if (Math.abs(tgtChg - chargeBlend) < 0.004) chargeBlend = tgtChg;
+  if (Math.abs(tgtDrive - driveBlend) < 0.004) driveBlend = tgtDrive;
+  if (Math.abs(tgtSnow - snowBlend) < 0.004) snowBlend = tgtSnow;
 
   let skyMix = 1;
   if (skyTransT < 1) {
@@ -787,8 +924,21 @@ function updateHorizonFrame(camera, dt) {
       groundUniforms.uSunDir.value.lerpVectors(gFrom.sunDir, gTo.sunDir, skyMix).normalize();
       groundUniforms.uParams.value.lerpVectors(gFrom.params, gTo.params, skyMix);
     }
+    if (driveFloorUniforms && dFrom && dTo) {
+      driveFloorUniforms.uColor.value.lerpColors(dFrom.floor, dTo.floor, skyMix);
+      driveFloorUniforms.uAlpha.value = dFrom.floorA + (dTo.floorA - dFrom.floorA) * skyMix;
+    }
+    if (snowFrom && snowTo && window.__p7CarSnowU) {
+      window.__p7CarSnowU.uCarSnowCol.value.lerpColors(snowFrom.car, snowTo.car, skyMix);
+      window.__p7CarSnowU.uCarSnowLift.value = snowFrom.lift + (snowTo.lift - snowFrom.lift) * skyMix;
+    }
   }
 
+  const dEase = driveBlend * driveBlend * (3 - 2 * driveBlend);
+  const sEase = snowBlend * snowBlend * (3 - 2 * snowBlend);
+  if (window.__p7CarSnowU) {
+    window.__p7CarSnowU.uCarSnow.value = skyBlend * sEase * (1.0 - 0.25 * dEase);
+  }
   if (skyDomeMesh) {
     const showSky = skyBlend > 0.005;
     skyDomeMesh.visible = showSky;
@@ -811,12 +961,18 @@ function updateHorizonFrame(camera, dt) {
     }
   }
   if (groundMesh && groundUniforms) {
-    groundMesh.visible = skyBlend > 0.005;
-    groundUniforms.uOpacity.value = skyBlend;
+    const gOp = skyBlend * (1.0 - dEase);
+    groundMesh.visible = gOp > 0.005;
+    groundUniforms.uOpacity.value = gOp;
+  }
+  if (driveFloorMesh && driveFloorUniforms) {
+    const fOp = skyBlend * dEase;
+    driveFloorMesh.visible = fOp > 0.005;
+    driveFloorUniforms.uOpacity.value = fOp;
   }
   if (contactShadowMesh) {
     contactShadowMesh.visible = skyBlend > 0.005;
-    contactShadowMesh.material.opacity = skyBlend;
+    contactShadowMesh.material.opacity = skyBlend * (1.0 - 0.16 * dEase);
   }
   const showCharge = chargeBlend > 0.005;
   if (chargeBackdropMesh) chargeBackdropMesh.visible = showCharge;

@@ -1,7 +1,7 @@
 @font-face { font-family:MiSans; src:url("MiSans-Light.woff2") format("woff2"); font-weight:300; font-display:swap }
 @font-face { font-family:MiSans; src:url("MiSans-Bold.woff2") format("woff2"); font-weight:700; font-display:swap }
 
-body { --edge:3.6vw; --safe-top:32px; --top:calc(max(var(--safe-top, 32px), 7.8vh) + 1.4vh); --ink:#f3f8ff; background:#071022 }
+body { --avatar-left:28px; --avatar-top:16px; --avatar-size:64px; --edge:var(--avatar-left); --safe-top:32px; --top:calc(max(var(--safe-top, 32px), calc(var(--avatar-top) + var(--avatar-size))) + 1.4vh); --ink:#f3f8ff; background:#071022 }
 body.sky-daylight, body.sky-morning { --ink:#102942 }
 body.sky-morning #rangeName, body.sky-daylight #rangeName,
 body.sky-morning #gearSpeedVal, body.sky-daylight #gearSpeedVal,
@@ -40,16 +40,55 @@ body #gearSpeedWrap {
   order: -1 !important;
   display: flex !important;
   align-items: center !important;
-  gap: 0.5em !important;
+  gap: 0 !important;
   margin: 0 !important;
   padding: 0 !important;
 }
 body #gearSpeedRow {
-  display: flex !important;
-  align-items: center !important;
-  gap: 0.35em !important;
+  display: block !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  overflow: visible !important;
 }
 body #gearSpeedVal {
+  display: none !important;
+}
+/* 辅助驾驶圆环徽标（ACC/LCC/NGP）：固定在车机左上头像右侧，与头像等大，蓝色圆环，字体与颜色随时间日期切换 */
+body #adasBadge {
+  position: fixed !important;
+  left: calc(var(--avatar-left) + var(--avatar-size) + 14px) !important;
+  top: var(--avatar-top) !important;
+  z-index: 20 !important;
+  width: var(--avatar-size) !important;
+  height: var(--avatar-size) !important;
+  box-sizing: border-box !important;
+  border-radius: 50% !important;
+  border: 2.5px solid #3b93ff !important;
+  background: rgba(59, 147, 255, 0.14) !important;
+  box-shadow: 0 0 12px rgba(59, 147, 255, 0.28) !important;
+  color: var(--ink) !important;
+  font-family: MiSans, "Roboto", sans-serif !important;
+  font-size: 20px !important;
+  font-weight: 300 !important;
+  letter-spacing: 0.02em !important;
+  line-height: 1 !important;
+  text-shadow: none !important;
+  transition: color 0.95s ease, border-color 0.95s ease, background-color 0.95s ease !important;
+}
+body.sky-daylight #adasBadge, body.sky-morning #adasBadge {
+  border-color: #1f74ff !important;
+  background: rgba(31, 116, 255, 0.10) !important;
+  box-shadow: 0 0 10px rgba(31, 116, 255, 0.20) !important;
+  color: var(--ink) !important;
+}
+body.sky-twilight #adasBadge {
+  border-color: #3b93ff !important;
+  color: var(--ink) !important;
+}
+body.charge-scene #adasBadge {
   display: none !important;
 }
 body #gears {
@@ -186,6 +225,73 @@ body #clockTime { font-size:min(10.5vh, 7.6vw) !important; }
 body #clockDate { gap:.18em !important; margin-top:.22em !important; white-space:nowrap }
 body #clockWeek, body #clockDay { font-size:min(4.6vh, 3.3vw) !important; line-height:1.18 !important; letter-spacing:.01em !important; }
 
+/* 导航信息卡片：与暮光版磨砂玻璃语言统一，去除生硬四边雾化灰底，昼夜自适应配色与圆角玻璃质感 */
+body #navCard {
+  border-radius: 18px !important;
+  font-family: MiSans, "Roboto", "Microsoft YaHei", sans-serif !important;
+  color: var(--ink) !important;
+  text-shadow: none !important;
+  border: 1px solid rgba(200, 224, 255, 0.22) !important;
+  box-shadow: 0 10px 28px rgba(4, 10, 24, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  padding: calc(var(--nh) * 0.095) calc(var(--nh) * 0.145) calc(var(--nh) * 0.105) calc(var(--nh) * 0.135) !important;
+  transition: color 0.95s ease, border-color 0.95s ease, box-shadow 0.95s ease !important;
+}
+body #navCard::before {
+  background: linear-gradient(145deg, rgba(20, 32, 54, 0.56) 0%, rgba(12, 22, 38, 0.42) 100%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  backdrop-filter: blur(22px) saturate(160%) !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  transition: background 0.95s ease !important;
+}
+body #navCard #navArw {
+  color: #60a5fa !important;
+}
+body #navCard #navArw svg {
+  filter: drop-shadow(0 2px 6px rgba(10, 24, 52, 0.28)) !important;
+}
+body #navCard #navRoad {
+  opacity: 0.86 !important;
+}
+body #navCard #navMeta {
+  color: rgba(235, 244, 255, 0.86) !important;
+}
+body #navCard #navMeta .navMetaSep {
+  background: rgba(255, 255, 255, 0.20) !important;
+}
+body #navCard #navBar {
+  height: 3px !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+body.sky-daylight #navCard, body.sky-morning #navCard {
+  color: #102942 !important;
+  text-shadow: none !important;
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 8px 26px rgba(16, 41, 66, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.78) !important;
+}
+body.sky-daylight #navCard::before, body.sky-morning #navCard::before {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.68) 0%, rgba(238, 246, 255, 0.50) 100%) !important;
+}
+body.sky-daylight #navCard #navArw, body.sky-morning #navCard #navArw {
+  color: #1a6dff !important;
+}
+body.sky-daylight #navCard #navArw svg, body.sky-morning #navCard #navArw svg {
+  filter: none !important;
+}
+body.sky-daylight #navCard #navMeta, body.sky-morning #navCard #navMeta {
+  color: rgba(16, 41, 66, 0.82) !important;
+}
+body.sky-daylight #navCard #navMeta .navMetaSep, body.sky-morning #navCard #navMeta .navMetaSep {
+  background: rgba(16, 41, 66, 0.18) !important;
+}
+body.sky-daylight #navCard #navMeta .navMetaItem.warn .navMVal,
+body.sky-morning #navCard #navMeta .navMetaItem.warn .navMVal {
+  color: #d97706 !important;
+}
+body.sky-daylight #navCard #navBar, body.sky-morning #navCard #navBar {
+  background: rgba(16, 41, 66, 0.10) !important;
+}
+
 /* 原版右上角竖排快捷入口 (#quickEntryRow: 收起/设置/车辆状态/SR/地图) -> 改到左下角横向排列！ */
 body #quickEntryRow {
   left: var(--edge) !important;
@@ -302,7 +408,7 @@ body #chargeInfoModule .chargeTypeLabel {
 }
 
 @media(max-aspect-ratio:11/10) {
-  body { --edge:5.5vw }
+  body { --edge:var(--avatar-left) }
   body #clockTime { font-size:min(9.5vh, 14vw) !important }
   body #clockWeek, body #clockDay { font-size:min(4.2vh, 6.2vw) !important }
   body #chargeRangeVal { font-size:min(7.5vh, 12vw) }

@@ -203,6 +203,32 @@
     </div>
 
     <div class="group">
+      <div class="group-title">
+        <span>车门 & 盖板开关</span>
+        <div>
+          <button class="mini-link" id="doorAllOpenDbgBtn">全开</button> ·
+          <button class="mini-link" id="doorAllCloseDbgBtn">全关</button>
+        </div>
+      </div>
+      <div class="btn-row c3" id="doorBtns">
+        <button class="btn" data-door="0">前左门</button>
+        <button class="btn" data-door="1">前右门</button>
+        <button class="btn" data-door="4">前盖</button>
+        <button class="btn" data-door="2">后左门</button>
+        <button class="btn" data-door="3">后右门</button>
+        <button class="btn" data-door="5">后备箱</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title">功能模拟（SR / 地图）</div>
+      <div class="btn-row c2">
+        <button class="btn" id="srMockBtn">SR 模拟：关</button>
+        <button class="btn" id="mapMockBtn">地图模拟：关</button>
+      </div>
+    </div>
+
+    <div class="group">
       <div class="group-title">车身颜色 & 轮毂</div>
       <div class="btn-row c2" id="wheelBtns">
         <button class="btn active" data-wheel="old">全黑轮毂</button>
@@ -419,7 +445,7 @@ function waitCarReady() {
     const w = fw(), d = fd();
     if (!w || !d) return;
     const status = d.getElementById('status');
-    if (w.__p7 && w.__p7.model && status && status.textContent === '') {
+    if (w.__p7 && w.__p7.model) {
       clearInterval(poll);
       ready = true;
       loadState.textContent = '已就绪';
@@ -429,12 +455,20 @@ function waitCarReady() {
       syncSkyHighlight();
       syncWheelHighlight();
       syncMusicBtn();
+      syncDoorBtns();
+      syncSimBtns();
       syncSlidersFromCar();
       syncCamSliders();
     }
   }, 300);
 }
 frame.addEventListener('load', waitCarReady);
+
+const mockTimerCheck = setInterval(() => {
+  if (!ready) return;
+  syncDoorBtns();
+  syncSimBtns();
+}, 400);
 
 function syncSkyHighlight() {
   const d = fd();
@@ -545,7 +579,12 @@ document.getElementById('skyBtns').addEventListener('click', e => {
     if (cb) cb.click();
   }
   target.click();
-  setTimeout(() => { syncSkyHighlight(); syncSlidersFromCar(); }, 350);
+  setTimeout(() => {
+    syncSkyHighlight();
+    syncSlidersFromCar();
+    const mv = fw() && fw().__MINIMAP_VIEW;
+    if (mv && typeof mv.state === 'function' && mv.state().on) pushMockMapFrame();
+  }, 350);
   setTimeout(syncSlidersFromCar, 1500);
 });
 
@@ -570,7 +609,177 @@ document.getElementById('chargeBtn').addEventListener('click', () => {
   mock.charging = !d.body.classList.contains('charge-scene');
   pushMock();
   cb.click();
-  setTimeout(() => { syncSkyHighlight(); syncSlidersFromCar(); }, 250);
+  setTimeout(() => { syncSkyHighlight(); syncSlidersFromCar(); syncDoorBtns(); }, 250);
+});
+
+// Door & lid controls (0=FL, 1=FR, 2=RL, 3=RR, 4=hood, 5=trunk)
+function syncDoorBtns() {
+  const p7 = fw() && fw().__p7;
+  if (!p7 || typeof p7.doorState !== 'function') return;
+  const st = p7.doorState();
+  document.querySelectorAll('#doorBtns button[data-door]').forEach(b => {
+    const idx = +b.dataset.door;
+    b.classList.toggle('active', !!st[idx]);
+  });
+}
+document.getElementById('doorBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-door]');
+  if (!btn) return;
+  const w = fw(), d = fd(), p7 = w && w.__p7;
+  if (!p7 || typeof p7.setDoor !== 'function') { toast('模型还在加载中，请稍候'); return; }
+  const idx = +btn.dataset.door;
+  const st = p7.doorState();
+  p7.setDoor(idx, !st[idx]);
+  syncDoorBtns();
+  if (d && d.body.classList.contains('charge-scene')) toast('充电场景下车门动画已屏蔽');
+});
+document.getElementById('doorAllOpenDbgBtn').addEventListener('click', () => {
+  const w = fw(), d = fd(), p7 = w && w.__p7;
+  if (!p7 || typeof p7.setDoor !== 'function') return;
+  for (let i = 0; i < 6; i++) p7.setDoor(i, true);
+  syncDoorBtns();
+  if (d && d.body.classList.contains('charge-scene')) toast('充电场景下车门动画已屏蔽');
+});
+document.getElementById('doorAllCloseDbgBtn').addEventListener('click', () => {
+  const p7 = fw() && fw().__p7;
+  if (!p7 || typeof p7.setDoor !== 'function') return;
+  for (let i = 0; i < 6; i++) p7.setDoor(i, false);
+  syncDoorBtns();
+});
+
+// SR & Map simulation controls
+const mockMapCache = { light: '', dark: '' };
+function buildMockMapDataUrl(isDark) {
+  const key = isDark ? 'dark' : 'light';
+  if (mockMapCache[key]) return mockMapCache[key];
+  const cv = document.createElement('canvas');
+  cv.width = 600;
+  cv.height = 900;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = isDark ? '#111824' : '#e9eef4';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+
+  // Subtle urban blocks
+  ctx.fillStyle = isDark ? '#172131' : '#dfe7ef';
+  for (let y = 30; y < 900; y += 160) {
+    for (let x = 28; x < 600; x += 150) {
+      ctx.fillRect(x, y, 108, 118);
+    }
+  }
+  // Street grid
+  ctx.strokeStyle = isDark ? '#243146' : '#ffffff';
+  ctx.lineWidth = 10;
+  for (let y = 16; y < 900; y += 160) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(600, y); ctx.stroke();
+  }
+  for (let x = 148; x < 600; x += 150) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 900); ctx.stroke();
+  }
+  // Main avenue
+  ctx.strokeStyle = isDark ? '#2d3f5b' : '#f8fbff';
+  ctx.lineWidth = 20;
+  ctx.beginPath(); ctx.moveTo(300, 900); ctx.lineTo(300, 340); ctx.lineTo(448, 220); ctx.lineTo(448, 0); ctx.stroke();
+
+  // Route outer glow & highlight
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = isDark ? 'rgba(59,147,255,0.34)' : 'rgba(30,116,255,0.24)';
+  ctx.lineWidth = 26;
+  ctx.beginPath(); ctx.moveTo(300, 860); ctx.lineTo(300, 340); ctx.lineTo(448, 220); ctx.lineTo(448, 40); ctx.stroke();
+
+  ctx.strokeStyle = '#2d7dff';
+  ctx.lineWidth = 13;
+  ctx.beginPath(); ctx.moveTo(300, 860); ctx.lineTo(300, 340); ctx.lineTo(448, 220); ctx.lineTo(448, 40); ctx.stroke();
+
+  // Turn arrows on route
+  ctx.strokeStyle = '#e8f3ff';
+  ctx.lineWidth = 3;
+  [[300, 560, 0], [300, 420, 0]].forEach(([ax, ay]) => {
+    ctx.beginPath();
+    ctx.moveTo(ax - 6, ay + 6); ctx.lineTo(ax, ay - 5); ctx.lineTo(ax + 6, ay + 6);
+    ctx.stroke();
+  });
+
+  // Road label
+  ctx.fillStyle = isDark ? 'rgba(220,234,255,0.72)' : 'rgba(30,52,78,0.72)';
+  ctx.font = '600 18px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('海创大道 · 模拟地图', 300, 290);
+
+  // Ego vehicle halo + chevron
+  const grd = ctx.createRadialGradient(300, 690, 6, 300, 690, 46);
+  grd.addColorStop(0, 'rgba(64,158,255,0.45)');
+  grd.addColorStop(1, 'rgba(64,158,255,0)');
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(300, 690, 46, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#1d6bff';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(300, 666); ctx.lineTo(318, 706); ctx.lineTo(300, 697); ctx.lineTo(282, 706);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  mockMapCache[key] = cv.toDataURL('image/png');
+  return mockMapCache[key];
+}
+function pushMockMapFrame() {
+  const w = fw(), d = fd();
+  if (!w || !d) return;
+  const isDark = !(d.body.classList.contains('sky-daylight') || d.body.classList.contains('sky-morning'));
+  const dataUrl = buildMockMapDataUrl(isDark);
+  const md5 = 'dbg-mock-' + (isDark ? 'dark' : 'light');
+  if (w.__MINIMAP && typeof w.__MINIMAP.onFrame === 'function') {
+    w.__MINIMAP.onFrame({ dataUrl, md5, size: dataUrl.length, ms: 1, at: Date.now(), seq: Date.now(), addr: 0 });
+  }
+  const img = d.querySelector('#mmCard img');
+  const hint = d.getElementById('mmHint');
+  if (img) {
+    img.src = dataUrl;
+    img.style.visibility = 'visible';
+  }
+  if (hint) hint.style.display = 'none';
+}
+function syncSimBtns() {
+  const w = fw();
+  if (!w) return;
+  const srBtn = document.getElementById('srMockBtn');
+  if (srBtn) {
+    const srOn = !!(w.__SR && typeof w.__SR.isOpen === 'function' && w.__SR.isOpen());
+    srBtn.classList.toggle('active', srOn);
+    srBtn.textContent = srOn ? 'SR 模拟：开' : 'SR 模拟：关';
+  }
+  const mapBtn = document.getElementById('mapMockBtn');
+  if (mapBtn) {
+    const mv = w.__MINIMAP_VIEW;
+    const mapOn = !!(mv && typeof mv.state === 'function' && mv.state().on);
+    mapBtn.classList.toggle('active', mapOn);
+    mapBtn.textContent = mapOn ? '地图模拟：开' : '地图模拟：关';
+  }
+}
+document.getElementById('srMockBtn').addEventListener('click', () => {
+  const d = fd();
+  const btn = d && d.getElementById('previewSrMockBtn');
+  if (!btn) { toast('SR 模块未就绪'); return; }
+  btn.click();
+  syncSimBtns();
+  setTimeout(syncSimBtns, 60);
+});
+document.getElementById('mapMockBtn').addEventListener('click', () => {
+  const w = fw(), d = fd();
+  const btn = d && d.getElementById('entryMapBtn');
+  if (!btn) { toast('地图模块未就绪'); return; }
+  const mv = w && w.__MINIMAP_VIEW;
+  const wasOn = !!(mv && typeof mv.state === 'function' && mv.state().on);
+  btn.click();
+  if (!wasOn) {
+    pushMockMapFrame();
+    setTimeout(pushMockMapFrame, 120);
+  }
+  syncSimBtns();
+  setTimeout(syncSimBtns, 60);
 });
 
 // Open drawer

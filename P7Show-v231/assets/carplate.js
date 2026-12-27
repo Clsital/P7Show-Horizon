@@ -9,7 +9,7 @@
   'use strict';
 
   var STORAGE_KEY = 'p7show_car_plate_v1';
-  var DEFAULT_PLATE = '闽CD88888';
+  var DEFAULT_PLATE = '浙AA88888';
   // 31 个省级行政区简称（不含港澳台）。
   var PROVINCE_ABBR = '京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼';
   // 发牌机关代号及第二位序号位使用的字母均不使用 I、O。
@@ -458,7 +458,7 @@
     if (typeof document === 'undefined' || !document.fonts) return;
     try {
       if (document.fonts.load) {
-        document.fonts.load('400 300px "P7ShowPlateFont"', '闽CD88888').then(function () {
+        document.fonts.load('400 300px "P7ShowPlateFont"', '浙AA88888').then(function () {
           refreshAfterPlateFont();
         }).catch(function () { /* 字体文件异常时保留系统字体回退 */ });
       }
