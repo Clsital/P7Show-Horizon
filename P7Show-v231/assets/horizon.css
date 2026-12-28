@@ -56,7 +56,9 @@ body #gearSpeedRow {
 body #gearSpeedVal {
   display: none !important;
 }
-/* 辅助驾驶圆环徽标（ACC/LCC/NGP）：固定在车机左上头像右侧，与头像等大，蓝色圆环，字体与颜色随时间日期切换 */
+/* 辅助驾驶仪表徽标（ACC/LCC/NGP）：固定在车机左上头像右侧，与头像等大，蓝色方向盘开口圆环 + 底部文字 */
+body { --adas-blue: #3b93ff; }
+body.sky-daylight, body.sky-morning { --adas-blue: #1f74ff; }
 body #adasBadge {
   position: fixed !important;
   left: calc(var(--avatar-left) + var(--avatar-size) + 14px) !important;
@@ -65,28 +67,44 @@ body #adasBadge {
   width: var(--avatar-size) !important;
   height: var(--avatar-size) !important;
   box-sizing: border-box !important;
-  border-radius: 50% !important;
-  border: 2.5px solid #3b93ff !important;
-  background: rgba(59, 147, 255, 0.14) !important;
-  box-shadow: 0 0 12px rgba(59, 147, 255, 0.28) !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  align-items: center !important;
+  justify-content: center !important;
+  pointer-events: none !important;
+}
+body #adasBadgeIcon {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: block !important;
+  color: var(--adas-blue) !important;
+  filter: drop-shadow(0 0 6px rgba(59, 147, 255, 0.34)) !important;
+  transition: color 0.95s ease, filter 0.95s ease !important;
+}
+body.sky-daylight #adasBadgeIcon, body.sky-morning #adasBadgeIcon {
+  filter: drop-shadow(0 1px 4px rgba(31, 116, 255, 0.22)) !important;
+}
+body #adasBadgeTxt {
+  position: absolute !important;
+  left: 50% !important;
+  bottom: 3px !important;
+  transform: translateX(-50%) !important;
   color: var(--ink) !important;
   font-family: MiSans, "Roboto", sans-serif !important;
-  font-size: 20px !important;
-  font-weight: 300 !important;
-  letter-spacing: 0.02em !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.03em !important;
   line-height: 1 !important;
+  white-space: nowrap !important;
   text-shadow: none !important;
-  transition: color 0.95s ease, border-color 0.95s ease, background-color 0.95s ease !important;
-}
-body.sky-daylight #adasBadge, body.sky-morning #adasBadge {
-  border-color: #1f74ff !important;
-  background: rgba(31, 116, 255, 0.10) !important;
-  box-shadow: 0 0 10px rgba(31, 116, 255, 0.20) !important;
-  color: var(--ink) !important;
-}
-body.sky-twilight #adasBadge {
-  border-color: #3b93ff !important;
-  color: var(--ink) !important;
+  transition: color 0.95s ease !important;
 }
 body.charge-scene #adasBadge {
   display: none !important;
@@ -244,11 +262,37 @@ body #navCard::before {
   mask-image: none !important;
   transition: background 0.95s ease !important;
 }
+body #navCard #navMain {
+  gap: calc(var(--nh) * 0.08) !important;
+}
+body #navCard #navIconWrap {
+  width: calc(var(--nh) * 0.48) !important;
+  height: calc(var(--nh) * 0.48) !important;
+}
 body #navCard #navArw {
   color: #60a5fa !important;
 }
 body #navCard #navArw svg {
   filter: drop-shadow(0 2px 6px rgba(10, 24, 52, 0.28)) !important;
+}
+body #navCard #navDistRow {
+  display: flex !important;
+  align-items: baseline !important;
+  flex-wrap: nowrap !important;
+  white-space: nowrap !important;
+  gap: calc(var(--nh) * 0.025) !important;
+  min-width: 0 !important;
+}
+body #navCard #navSegVal {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: calc(var(--nh) * 0.31);
+}
+body #navCard #navSegUnit {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: calc(var(--nh) * 0.16);
+  margin-left: 0.04em !important;
 }
 body #navCard #navRoad {
   opacity: 0.86 !important;
@@ -290,6 +334,21 @@ body.sky-morning #navCard #navMeta .navMetaItem.warn .navMVal {
 }
 body.sky-daylight #navCard #navBar, body.sky-morning #navCard #navBar {
   background: rgba(16, 41, 66, 0.10) !important;
+}
+
+/* 桌面小地图卡片：去掉四边渐变遮罩，与导航卡片保持统一的圆角玻璃矩形外框 */
+body #mmCard {
+  border-radius: 18px !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  border: 1px solid rgba(200, 224, 255, 0.22) !important;
+  box-shadow: 0 10px 28px rgba(4, 10, 24, 0.28) !important;
+  box-sizing: border-box !important;
+  transition: border-color 0.95s ease, box-shadow 0.95s ease !important;
+}
+body.sky-daylight #mmCard, body.sky-morning #mmCard {
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 8px 26px rgba(16, 41, 66, 0.12) !important;
 }
 
 /* 原版右上角竖排快捷入口 (#quickEntryRow: 收起/设置/车辆状态/SR/地图) -> 改到左下角横向排列！ */

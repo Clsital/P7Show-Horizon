@@ -459,6 +459,7 @@ const SKY_TRANS_DUR = 1.1;
 let gFrom = null, gTo = null;
 let dFrom = null, dTo = null;
 let snowFrom = null, snowTo = null;
+let drvReflFrom = null, drvReflTo = null;
 let chargeBackdropMesh = null;
 let chargeFloorMesh = null;
 let chargeBackdropUniforms = null;
@@ -468,6 +469,9 @@ let chargeWaveClock = 0;
 let skyBlend = 1;
 let chargeBlend = 0;
 let drivingActive = false;
+let drivingSpeedKph = 0;
+let drvReflPhase = 0;
+let drvReflAmt = 0;
 let driveBlend = 0;
 let snowBlend = 0;
 let plateBright = 1.0;
@@ -479,6 +483,13 @@ const SNOW_PALETTES = {
   morning:  { car: '#eef5fc', lift: 0.20 },
   twilight: { car: '#d5e2f2', lift: 0.16 },
   night:    { car: '#b6c9e0', lift: 0.14 }
+};
+
+const DRIVE_REFL_PALETTES = {
+  morning:  { colA: '#fff4e0', colB: '#b4d8ff', strength: 0.42, sharp: 5.0, pad1: 0, pad2: 0 },
+  daylight: { colA: '#ffffff', colB: '#d0e6ff', strength: 0.36, sharp: 4.5, pad1: 0, pad2: 0 },
+  twilight: { colA: '#ffca88', colB: '#b09aff', strength: 0.58, sharp: 5.8, pad1: 0, pad2: 0 },
+  night:    { colA: '#fff5e2', colB: '#7cb4ff', strength: 0.85, sharp: 7.0, pad1: 0, pad2: 0 }
 };
 
 const DRIVE_PALETTES = {
@@ -545,10 +556,24 @@ function initHorizon3D(scene) {
   window.__p7CarSnowU = window.__p7CarSnowU || {
     uCarSnow: { value: 0.0 },
     uCarSnowCol: { value: new THREE.Color('#eef5fc') },
-    uCarSnowLift: { value: 0.16 }
+    uCarSnowLift: { value: 0.16 },
+    uDrvPhase: { value: 0.0 },
+    uDrvAmt: { value: 0.0 },
+    uDrvColA: { value: new THREE.Color('#fff4de') },
+    uDrvColB: { value: new THREE.Color('#6ba8ff') },
+    uDrvParams: { value: new THREE.Vector4(0.85, 7.0, 0.0, 0.0) }
   };
+  if (!window.__p7CarSnowU.uDrvPhase) {
+    window.__p7CarSnowU.uDrvPhase = { value: 0.0 };
+    window.__p7CarSnowU.uDrvAmt = { value: 0.0 };
+    window.__p7CarSnowU.uDrvColA = { value: new THREE.Color('#fff4de') };
+    window.__p7CarSnowU.uDrvColB = { value: new THREE.Color('#6ba8ff') };
+    window.__p7CarSnowU.uDrvParams = { value: new THREE.Vector4(0.85, 7.0, 0.0, 0.0) };
+  }
   snowFrom = { car: new THREE.Color('#eef5fc'), lift: 0.16 };
   snowTo = { car: new THREE.Color('#eef5fc'), lift: 0.16 };
+  drvReflFrom = { colA: new THREE.Color('#fff4de'), colB: new THREE.Color('#6ba8ff'), params: new THREE.Vector4(0.85, 7.0, 0.0, 0.0) };
+  drvReflTo = { colA: new THREE.Color('#fff4de'), colB: new THREE.Color('#6ba8ff'), params: new THREE.Vector4(0.85, 7.0, 0.0, 0.0) };
 
   groundUniforms = {
     uFar: { value: new THREE.Color('#283a56') },
@@ -832,6 +857,17 @@ function paintHorizon(key, force) {
       snowTo.car.set(sp0.car);
       snowTo.lift = sp0.lift;
     }
+    const rp0 = DRIVE_REFL_PALETTES[k] || DRIVE_REFL_PALETTES.night;
+    if (window.__p7CarSnowU && window.__p7CarSnowU.uDrvColA) {
+      window.__p7CarSnowU.uDrvColA.value.set(rp0.colA);
+      window.__p7CarSnowU.uDrvColB.value.set(rp0.colB);
+      window.__p7CarSnowU.uDrvParams.value.set(rp0.strength, rp0.sharp, 0, 0);
+    }
+    if (drvReflTo) {
+      drvReflTo.colA.set(rp0.colA);
+      drvReflTo.colB.set(rp0.colB);
+      drvReflTo.params.set(rp0.strength, rp0.sharp, 0, 0);
+    }
     return;
   }
   if (!force && k === currentHorizonKey && overcast === currentHorizonOvercast) return;
@@ -882,6 +918,15 @@ function paintHorizon(key, force) {
     snowTo.car.set(spNext.car);
     snowTo.lift = spNext.lift;
   }
+  const rpNext = DRIVE_REFL_PALETTES[k] || DRIVE_REFL_PALETTES.night;
+  if (drvReflFrom && drvReflTo && window.__p7CarSnowU && window.__p7CarSnowU.uDrvColA) {
+    drvReflFrom.colA.copy(window.__p7CarSnowU.uDrvColA.value);
+    drvReflFrom.colB.copy(window.__p7CarSnowU.uDrvColB.value);
+    drvReflFrom.params.copy(window.__p7CarSnowU.uDrvParams.value);
+    drvReflTo.colA.set(rpNext.colA);
+    drvReflTo.colB.set(rpNext.colB);
+    drvReflTo.params.set(rpNext.strength, rpNext.sharp, 0, 0);
+  }
   skyTransT = 0;
 }
 
@@ -891,8 +936,13 @@ function setHorizonMode(mode) {
   if (horizonMode === 'charge' && prev !== 'charge') chargeWaveClock = 0.4;
 }
 
-function setHorizonDriving(on) {
+function setHorizonDriving(on, speedKph) {
   drivingActive = !!on;
+  if (!drivingActive) {
+    drivingSpeedKph = 0;
+  } else if (speedKph !== undefined && isFinite(Number(speedKph))) {
+    drivingSpeedKph = Math.max(0, Math.min(300, Number(speedKph)));
+  }
 }
 
 function updateHorizonFrame(camera, dt) {
@@ -932,12 +982,28 @@ function updateHorizonFrame(camera, dt) {
       window.__p7CarSnowU.uCarSnowCol.value.lerpColors(snowFrom.car, snowTo.car, skyMix);
       window.__p7CarSnowU.uCarSnowLift.value = snowFrom.lift + (snowTo.lift - snowFrom.lift) * skyMix;
     }
+    if (drvReflFrom && drvReflTo && window.__p7CarSnowU && window.__p7CarSnowU.uDrvColA) {
+      window.__p7CarSnowU.uDrvColA.value.lerpColors(drvReflFrom.colA, drvReflTo.colA, skyMix);
+      window.__p7CarSnowU.uDrvColB.value.lerpColors(drvReflFrom.colB, drvReflTo.colB, skyMix);
+      window.__p7CarSnowU.uDrvParams.value.lerpVectors(drvReflFrom.params, drvReflTo.params, skyMix);
+    }
   }
 
   const dEase = driveBlend * driveBlend * (3 - 2 * driveBlend);
   const sEase = snowBlend * snowBlend * (3 - 2 * snowBlend);
+  const spNow = (horizonMode === 'sky' && drivingActive && drivingSpeedKph >= 0.8) ? drivingSpeedKph : 0;
+  const spNorm = spNow > 0 ? Math.min(1, Math.max(0, (spNow - 0.8) / 14.0)) : 0;
+  const wxScale = (currentWeatherKind === 'rain' || currentWeatherKind === 'snow') ? 0.72 : 1.0;
+  const tgtRefl = skyBlend * dEase * spNorm * wxScale;
+  drvReflAmt += (tgtRefl - drvReflAmt) * Math.min(1, dt * 3.2);
+  if (Math.abs(tgtRefl - drvReflAmt) < 0.003) drvReflAmt = tgtRefl;
+  // 纯行驶距离累计（不乘随场景改变的频率系数），彻底消除切换时段时的快速闪过跳变
+  if (spNow > 0) drvReflPhase += (spNow / 3.6) * dt * 0.48;
+  else if (drvReflAmt < 0.002 && Math.abs(drvReflPhase) > 680) drvReflPhase %= 68.0;
   if (window.__p7CarSnowU) {
     window.__p7CarSnowU.uCarSnow.value = skyBlend * sEase * (1.0 - 0.25 * dEase);
+    if (window.__p7CarSnowU.uDrvPhase) window.__p7CarSnowU.uDrvPhase.value = drvReflPhase;
+    if (window.__p7CarSnowU.uDrvAmt) window.__p7CarSnowU.uDrvAmt.value = drvReflAmt;
   }
   if (skyDomeMesh) {
     const showSky = skyBlend > 0.005;
