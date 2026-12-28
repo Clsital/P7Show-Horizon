@@ -3690,7 +3690,7 @@
       <div id="uiPageBody">
         <div class="drawerGroup">
           <div class="drawerGroupTitle">音乐播放器</div>
-          <button id="drawerMusicPlayerBtn" class="skyBtn on" type="button">音乐播放器（含歌词）：开</button>
+          <button id="drawerMusicPlayerBtn" class="skyBtn on" type="button">音乐播放器：开</button>
         </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">频谱</div>
@@ -3706,6 +3706,7 @@
         </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">歌词</div>
+          <button id="drawerLyricShowBtn" class="skyBtn on" type="button">歌词显示：开</button>
           <button id="drawerLyricFollowBtn" class="skyBtn" type="button">歌词跟随视角：开</button>
           <button id="drawerLyricFixedBtn" style="display:none" class="skyBtn" type="button">固定歌词：关</button>
           <button id="drawerLyricCamLockBtn" class="skyBtn" type="button">歌词锁定镜头：关</button>
@@ -7618,7 +7619,7 @@
             doorLinkTarget.copy(trunkCamTarget[_tk]);
             return true;
           }
-          var _tc = (typeof TRUNK_CAM_PRESETS !== 'undefined' && (TRUNK_CAM_PRESETS[_tk] || TRUNK_CAM_PRESETS.P7)) || { yaw: -150.6, pitch: 3.9, width: 0.745 };
+          var _tc = (typeof TRUNK_CAM_PRESETS !== 'undefined' && (TRUNK_CAM_PRESETS[_tk] || TRUNK_CAM_PRESETS.P7)) || { yaw: -149.1, pitch: 3.9, width: 0.675 };
           var _ry = _tc.yaw * Math.PI / 180, _rp = _tc.pitch * Math.PI / 180;
           var _hDirT = new THREE.Vector3(Math.sin(_ry), 0, Math.cos(_ry)).normalize();
           var _phT = projHalf(_hDirT);
@@ -7972,9 +7973,9 @@
       var drawerCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
       // 打开后备箱时的专属视角（2/3 屏为实调参数，全屏与 1/3 屏按同构图比例适配）
       var TRUNK_CAM_PRESETS = {
-        P7:    { yaw: -150.6, pitch: 3.9, width: 0.745, offX: -0.130, offY: 0.015 },
-        PFull: { yaw: -150.6, pitch: 3.9, width: 0.600, offX: -0.080, offY: 0.045 },
-        P13:   { yaw: -150.6, pitch: 3.9, width: 0.940, offX: -0.075, offY: -0.065 }
+        P7:    { yaw: -149.1, pitch: 3.9, width: 0.675, offX: -0.130, offY: 0.025 },
+        PFull: { yaw: -150.6, pitch: 3.9, width: 0.496, offX: -0.080, offY: 0.085 },
+        P13:   { yaw: -150.6, pitch: 3.9, width: 0.854, offX: -0.075, offY: -0.065 }
       };
       var trunkCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
       var trunkCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
@@ -12631,9 +12632,10 @@
         if (lampMode === 'off' || lampMode === 'on') {
           applyLampMode(lampMode);
         } else {
-          // 随车：首帧无 ADB 数据时先按日行灯观感（贯穿灯亮、其余灭），随后由 syncLamps 接管
-          setLampGroup('strip', true);
-          setLampGroup('low', false);
+          // 随车：首帧无 ADB 数据时先按最近 15 分钟记忆的灯态（默认日行灯观感），随后由 syncLamps 接管
+          loadRecentAutoLamp();
+          setLampGroup('strip', lastKnownLampStrip);
+          setLampGroup('low', lastKnownLampLow);
           setLampGroup('brake', false);
           setLampGroup('misc', true);
           syncLamps();
@@ -12650,6 +12652,64 @@
         console.log('[LAMP] init ready=' + lampReady + ' mode=' + lampMode + ' strip=' + lampRecs.strip.length + ' low=' + lampRecs.low.length +
           ' brake=' + lampRecs.brake.length + ' turnL=' + lampRecs.turnL.length + ' turnR=' + lampRecs.turnR.length + ' misc=' + lampRecs.misc.length);
       }
+      var LAST_AUTO_LAMP_KEY = 'p7showLastAutoLamp';
+      var probedLampState = null;
+      var lampProbeTried = false;
+      var lastKnownLampStrip = true, lastKnownLampLow = false;
+      function loadRecentAutoLamp() {
+        try {
+          var raw = localStorage.getItem(LAST_AUTO_LAMP_KEY);
+          if (!raw) return;
+          var o = JSON.parse(raw);
+          if (o && typeof o.ts === 'number' && (Date.now() - o.ts < 15 * 60 * 1000)) {
+            lastKnownLampStrip = !!o.strip;
+            lastKnownLampLow = !!o.low;
+          }
+        } catch (e) { }
+      }
+      function saveAutoLamp(strip, low) {
+        try {
+          localStorage.setItem(LAST_AUTO_LAMP_KEY, JSON.stringify({ strip: !!strip, low: !!low, ts: Date.now() }));
+        } catch (e) { }
+      }
+      function parseLampProbeVal(s) {
+        if (!s) return null;
+        var m = String(s).match(/(?:int32Values|floatValues)\s*[:=]\s*\[\s*(-?\d+(?:\.\d+)?)/i) || String(s).match(/\bvalue\s*[:=]\s*(-?\d+(?:\.\d+)?)/i);
+        if (!m) return null;
+        var n = Number(m[1]);
+        return isFinite(n) ? n : null;
+      }
+      function probeCarLampsOnce() {
+        if (lampProbeTried || lampMode !== 'auto') return;
+        if (!window.AndroidAdbBridge || typeof window.AndroidAdbBridge.execShell !== 'function') return;
+        lampProbeTried = true;
+        try {
+          var cmd = "sh -c 'L=$(cmd car_service list_properties 2>/dev/null); for P in BCM_LOW_BEAM BCM_FRONT_LIGHT_GROUP_MODE FOG_LIGHTS_SWITCH_XP; do ID=$(echo \"$L\" | grep -w \"$P\" | grep -oE \"0x[0-9a-fA-F]+\" | head -n1); if [ -n \"$ID\" ]; then V=$(cmd car_service get-property-value \"$ID\" 2>/dev/null | tr \"\\n\" \" \"); echo \"P7LAMP:$P:$V\"; fi; done'";
+          var res = window.AndroidAdbBridge.execShell(cmd);
+          var txt = '';
+          if (typeof res === 'string') {
+            try { var jo = JSON.parse(res); txt = (jo && jo.output) ? String(jo.output) : res; } catch (ej) { txt = res; }
+          }
+          var found = null;
+          var lines = txt.split(/\r?\n/);
+          for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i];
+            var mp = ln.match(/^P7LAMP:([A-Z0-9_]+):(.*)$/);
+            if (!mp) continue;
+            var val = parseLampProbeVal(mp[2]);
+            if (val === null) continue;
+            if (!found) found = {};
+            if (mp[1] === 'BCM_LOW_BEAM') found.lowBeam = val;
+            else if (mp[1] === 'BCM_FRONT_LIGHT_GROUP_MODE') found.frontGroup = val;
+            else if (mp[1] === 'FOG_LIGHTS_SWITCH_XP') found.fog = val;
+          }
+          if (found) {
+            probedLampState = found;
+            lastLampKey = null;
+            syncLamps();
+          }
+        } catch (e) { }
+      }
       // 每轮 ADB 快照（500ms）同步一次车灯状态；无数据(null) 的项保持现状，避免误灭灯
       function syncLamps() {
         try {
@@ -12657,16 +12717,37 @@
           if (lampMode !== 'auto') return; // v2.1.7：仅「随车灯光」模式下由车况驱动
           var s = window.__adbSnapshot;
           if (!s) return;
-          var lowBeam = numOrNull(s.lowBeam);
-          var frontGroup = numOrNull(s.frontLightGroup);
-          var fog = numOrNull(s.fog);
+          var liveLow = numOrNull(s.lowBeam);
+          var liveFg = numOrNull(s.frontLightGroup);
+          var liveFog = numOrNull(s.fog);
+          if (probedLampState) {
+            if (liveLow !== null) probedLampState.lowBeam = undefined;
+            if (liveFg !== null) probedLampState.frontGroup = undefined;
+            if (liveFog !== null) probedLampState.fog = undefined;
+          }
+          var lowBeam = (liveLow !== null) ? liveLow : (probedLampState && probedLampState.lowBeam !== undefined ? numOrNull(probedLampState.lowBeam) : null);
+          var frontGroup = (liveFg !== null) ? liveFg : (probedLampState && probedLampState.frontGroup !== undefined ? numOrNull(probedLampState.frontGroup) : null);
+          var fog = (liveFog !== null) ? liveFog : (probedLampState && probedLampState.fog !== undefined ? numOrNull(probedLampState.fog) : null);
           var brkPedal = numOrNull(s.brkPedal);
           var brkSig = numOrNull(s.brakeSig);
           var lt = numOrNull(s.lturn);
           var rt = numOrNull(s.rturn);
-          // 贯穿灯（前后）：前灯组模式 ≥1（位置灯/近光档）或近光开或雾灯开
-          var strip = (frontGroup !== null && frontGroup >= 1) || (lowBeam !== null && lowBeam > 0) || (fog !== null && fog > 0);
-          var low = (lowBeam !== null && lowBeam > 0);
+          var strip, low;
+          if (lowBeam === null && frontGroup === null && fog === null) {
+            // 行驶中重开 App 时 dumpsys lastEvent 尚未触发大灯事件：保持最近已知灯态，并单次主动探测当前值
+            strip = lastKnownLampStrip;
+            low = lastKnownLampLow;
+            if (adbConnected && !lampProbeTried) {
+              setTimeout(probeCarLampsOnce, 900);
+            }
+          } else {
+            // 贯穿灯（前后）：前灯组模式 ≥1（位置灯/近光档）或近光开或雾灯开
+            strip = (frontGroup !== null && frontGroup >= 1) || (lowBeam !== null && lowBeam > 0) || (fog !== null && fog > 0);
+            low = (lowBeam !== null) ? (lowBeam > 0) : (frontGroup !== null ? (frontGroup >= 2) : lastKnownLampLow);
+            lastKnownLampStrip = strip;
+            lastKnownLampLow = low;
+            saveAutoLamp(strip, low);
+          }
           var brake = (brkPedal !== null && brkPedal > 0) || (brkSig !== null && brkSig > 0);
           var tl = (lt !== null && lt > 0);
           var tr = (rt !== null && rt > 0);
@@ -12812,7 +12893,11 @@
           if (s && s.ts && s.ts !== lastAdbStatusTs) {
             lastAdbStatusTs = s.ts;
             var connected = !!(s.connected);
+            var wasConn = adbConnected;
             setAdbToggleUI(connected);
+            if (connected && !wasConn) {
+              lampProbeTried = false;
+            }
             if (connected) {
               setAdbStateText('已连接 (' + (s.host || '') + ':' + (s.port || '') + ')');
             } else if (s.error) {
@@ -13609,17 +13694,35 @@
           }
         } catch (e) { /* 兜底失败不影响车模 */ }
         var MUSIC_MEM_KEY = 'p7showMusicPlayerOn';
+        var LYRIC_SHOW_MEM_KEY = 'p7showLyricShowOn';
         window.__p7MusicPlayerOn = true;
+        window.__p7LyricShowOn = true;
         try { if (localStorage.getItem(MUSIC_MEM_KEY) === '0') window.__p7MusicPlayerOn = false; } catch (eM0) { }
+        try { if (localStorage.getItem(LYRIC_SHOW_MEM_KEY) === '0') window.__p7LyricShowOn = false; } catch (eL0) { }
+        window.__p7IsLyricEnabled = function () {
+          return !!(window.__p7MusicPlayerOn !== false && window.__p7LyricShowOn !== false);
+        };
+        function syncLyricShowState() {
+          var on = !!window.__p7LyricShowOn;
+          if (document.body) document.body.classList.toggle('lyric-off', !on);
+          var lb = document.getElementById('drawerLyricShowBtn');
+          if (lb) {
+            lb.textContent = on ? '歌词显示：开' : '歌词显示：关';
+            lb.classList.toggle('on', on);
+          }
+          if (!window.__p7IsLyricEnabled() && typeof lyricSprite3D !== 'undefined' && lyricSprite3D) {
+            lyricSprite3D.visible = false;
+          }
+        }
         function syncMusicPlayerState() {
           var on = !!window.__p7MusicPlayerOn;
           if (document.body) document.body.classList.toggle('music-off', !on);
           var mb = document.getElementById('drawerMusicPlayerBtn');
           if (mb) {
-            mb.textContent = on ? '音乐播放器（含歌词）：开' : '音乐播放器（含歌词）：关';
+            mb.textContent = on ? '音乐播放器：开' : '音乐播放器：关';
             mb.classList.toggle('on', on);
           }
-          if (!on && typeof lyricSprite3D !== 'undefined' && lyricSprite3D) {
+          if (!window.__p7IsLyricEnabled() && typeof lyricSprite3D !== 'undefined' && lyricSprite3D) {
             lyricSprite3D.visible = false;
           }
         }
@@ -13630,11 +13733,31 @@
             window.__p7MusicPlayerOn = !window.__p7MusicPlayerOn;
             try { localStorage.setItem(MUSIC_MEM_KEY, window.__p7MusicPlayerOn ? '1' : '0'); } catch (eM1) { }
             syncMusicPlayerState();
+            if (window.__p7IsLyricEnabled()) {
+              if (typeof drawLyricSprite3D === 'function') drawLyricSprite3D();
+              if (typeof setLyricSpritePose === 'function') setLyricSpritePose();
+            }
+            if (typeof updateLyricPanelVisibility === 'function') updateLyricPanelVisibility();
+            resetTimer(); showBtns();
+          });
+        }
+        var lyricShowBtnEl = document.getElementById('drawerLyricShowBtn');
+        if (lyricShowBtnEl) {
+          lyricShowBtnEl.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            window.__p7LyricShowOn = !window.__p7LyricShowOn;
+            try { localStorage.setItem(LYRIC_SHOW_MEM_KEY, window.__p7LyricShowOn ? '1' : '0'); } catch (eL1) { }
+            syncLyricShowState();
+            if (window.__p7IsLyricEnabled()) {
+              if (typeof drawLyricSprite3D === 'function') drawLyricSprite3D();
+              if (typeof setLyricSpritePose === 'function') setLyricSpritePose();
+            }
             if (typeof updateLyricPanelVisibility === 'function') updateLyricPanelVisibility();
             resetTimer(); showBtns();
           });
         }
         syncMusicPlayerState();
+        syncLyricShowState();
         // 频谱开关：默认开，点击切换 spectrumOn 并更新文案
         var spectrumBtn = document.getElementById('drawerSpectrumBtn');
         if (spectrumBtn) {
@@ -14241,6 +14364,7 @@
           lyricSphereState = { R: _fg.R, cx: _fg.cx, cy: _fg.cy, cz: _fg.cz, vMin: _fg.vMin, vMax: _fg.vMax, angH: _angH, angV: _angV, s: _fg.s };
           var _cosV = Math.cos(_angV);
           lyricSprite3D.position.set(_fg.cx - _fg.R * _cosV * Math.sin(_angH), _fg.cy + _fg.R * Math.sin(_angV), _fg.cz - _fg.R * _cosV * Math.cos(_angH));
+          clampLyricFollowInView();
           return;
         }
         var b = getVisibleBounds(model);   // beta36 r6：稳定车身基准盒（不受 adasPad/车门影响）
@@ -14274,6 +14398,36 @@
         lyricFollowGeom = { R: R, cx: c.x, cy: c.y, cz: c.z, vMin: vMin, vMax: vMax, s: s, gearP: isP, custAngH: lyCust ? lyCust.angH : null, custAngV: lyCust ? lyCust.angV : null }; // v35：刷新几何缓存
         var cosV = Math.cos(angV);
         lyricSprite3D.position.set(c.x - R * cosV * Math.sin(angH), c.y + R * Math.sin(angV), c.z - R * cosV * Math.cos(angH));
+        clampLyricFollowInView();
+      }
+      function clampLyricFollowInView() {
+        if (lyricCamLock || lyricDragging) return;
+        if (typeof getScreenMode !== 'function' || getScreenMode() === '13') return;
+        if (typeof lyricSpriteScreenInfo !== 'function' || !lyricSprite3D || !camera) return;
+        var r = lyricSpriteScreenInfo();
+        if (!r) return;
+        var iw = r.iw, ih = r.ih;
+        var f = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : 0.80;
+        var tf = (lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09;
+        var textLeft = r.cx - f * r.halfW;
+        var textRight = r.cx + f * r.halfW;
+        var textTop = r.cy - r.halfH + tf * 2 * r.halfH;
+        var textBottom = r.cy + r.halfH;
+        var tgt = lyricTargetLayout();
+        var minX = 24, maxX = iw - 24, minY = Math.max(24, tgt.top), maxY = ih - 120;
+        var dx = 0, dy = 0;
+        if (textRight > maxX) dx = maxX - textRight;
+        else if (textLeft < minX) dx = minX - textLeft;
+        if (textTop < minY) dy = minY - textTop;
+        else if (textBottom > maxY) dy = maxY - textBottom;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          var lxAdd = Math.abs(r.proj0) > 1e-6 ? (dx * 2 / iw) * r.depth / r.proj0 : 0;
+          var lyAdd = Math.abs(r.proj5) > 1e-6 ? (-dy * 2 / ih) * r.depth / r.proj5 : 0;
+          var off = lyricCamLockTmp().set(lxAdd, lyAdd, 0).applyQuaternion(camera.quaternion);
+          lyricSprite3D.position.x += off.x;
+          lyricSprite3D.position.y += off.y;
+          lyricSprite3D.position.z += off.z;
+        }
       }
       // v38：每帧跟随——开启歌词跟随视角时，相机旋转/缩放过程中歌词实时保持与相机-车模中心连线水平夹角 150°
       function updateLyricFollowPose() {
@@ -14289,6 +14443,7 @@
         st.angH = angH;
         var cosV = Math.cos(st.angV);
         lyricSprite3D.position.set(st.cx - st.R * cosV * Math.sin(st.angH), st.cy + st.R * Math.sin(st.angV), st.cz - st.R * cosV * Math.cos(st.angH));
+        clampLyricFollowInView();
       }
       // ===== v2.2.25-beta40：歌词相机锁定模式（第三态：3D 车后歌词 / 固定歌词 / 相机锁定歌词）=====
       // 设计：歌词位置不再由「绕车球面 angH/angV」决定，而由「相机本地坐标系固定偏移」决定——
@@ -14657,9 +14812,14 @@
         } catch (eSt) { sb = 0; }
         if (!(sb > 0)) sb = ih * 0.088;
         var topBase = Math.round(sb + Math.max(8, ih * 0.012));
-        var btn = lyricBtnMetrics();
-        var topBtn = btn.ok ? Math.round((btn.top + btn.bottom) / 2) : topBase;
-        var rightBtn = btn.ok ? btn.left : Math.round(iw - Math.max(24, iw * 0.02));
+        var topRightY = topBase;
+        try {
+          var rmElL = document.getElementById('rangeModule');
+          var rmRL = rmElL ? rmElL.getBoundingClientRect() : null;
+          if (rmRL && rmRL.height > 8 && rmRL.top > 10 && rmRL.top < ih * 0.35) topRightY = Math.round(rmRL.top);
+        } catch (eRmLyr) { }
+        var right7 = Math.round(iw - Math.max(28, iw * 0.025));
+        var rightFull = Math.round(iw - Math.max(48, iw * 0.04));
         /* beta40 r2：三分屏歌词模块上边缘对齐时速模块下边缘（gearSpeedWrap，缺失回退 rangeModule） */
         var speedBottom = 0;
         try {
@@ -14669,13 +14829,13 @@
         } catch (eSp) { speedBottom = 0; }
         if (!(speedBottom > 0)) speedBottom = topBase;
         return {
-          top: topBtn,
-          top7: topBtn,
-          right7: rightBtn,
+          top: topRightY,
+          top7: topRightY,
+          right7: right7,
           top13: speedBottom,
-          rightFull: Math.round(iw - iw * 0.0625),
-          rightMargin: Math.round(iw * 0.0625),
-          btn: btn.ok ? [btn.left, btn.top, btn.right, btn.bottom] : null
+          rightFull: rightFull,
+          rightMargin: Math.round(iw - rightFull),
+          btn: null
         };
       }
       window.__p7LyricInfo = function () {
@@ -14830,7 +14990,7 @@
         // v7：3D Sprite 车后歌词层（字体为 v4 原尺寸的 40%，位置抬高）；超长单句按 canvas 宽度自动换行
         if (!lyricCtx3D || !lyricSprite3D) return;
         // beta27：固定歌词模式与 3D 车后歌词层互斥——固定模式下不绘制任何文字，并隐藏精灵
-        if (lyricFixedMode) { lyricSprite3D.visible = false; return; }
+        if (lyricFixedMode || (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled())) { lyricSprite3D.visible = false; return; }
         var ctx = lyricCtx3D;
         var W = LYRIC_CANVAS_W, H = LYRIC_CANVAS_H;
         var skyIsDaylight = (currentSkyKey === 'daylight'); // v1.39：daylight 灰字无阴影，其他场景维持现状
@@ -15432,6 +15592,11 @@
        *  （历史行为 v6：改回 3D Sprite 车后歌词层，DOM 固定层停用，保留结构便于回退） */
       function updateLyricPanelVisibility() {
         if (!lyricPanel) return;
+        if (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled()) {
+          lyricPanel.classList.remove('fixedMode');
+          lyricPanel.style.display = 'none';
+          return;
+        }
         if (lyricFixedMode) {
           if (lyricPanel.style.display !== 'block' || !lyricPanel.classList.contains('fixedMode')) {
             lyricPanel.classList.add('fixedMode');
@@ -15869,10 +16034,12 @@
         if (winAnimRunning) winTick(performance.now()); // v57：推进车窗升降幅度缓动
         wheelTick(performance.now()); // v2.2.4：按车速推进车轮滚动动画（无模型/静止时内部直接返回）
         dMapTick(); // v2.x：D档地图过渡动画逐帧推进（NATIVE 原生相机 / Three.js 相机双路径）
-        if (window.__p7MusicPlayerOn === false) {
+        if (window.__p7MusicPlayerOn !== false) {
+          drawFreq();
+        }
+        if (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled()) {
           if (typeof lyricSprite3D !== 'undefined' && lyricSprite3D) lyricSprite3D.visible = false;
         } else {
-          drawFreq();
           pollLyricData();      // 轮询原生推送的歌词数据（内容变化才处理）
           updateLyricHighlight(); // 按本地时钟推进高亮当前行
           updateLyricPanelVisibility(); // 横竖屏切换兜底（旋转未触发 resize 时）
@@ -21122,7 +21289,21 @@
             var f = modeFactor(m);
             var want = Math.round(base * f);
 
-            // 左缘与 #rangeModule / #navCard 对齐；导航卡片开启时紧贴导航卡下方 10px，否则贴时钟下方
+            // 左缘与 #rangeModule / #navCard 对齐；导航卡片开启时紧贴导航卡下方 gapY（与头像到档位间距一致），否则贴时钟下方
+            function mmGapY(vhNow) {
+              var g = Math.max(16, Math.round(vhNow * 0.018));
+              try {
+                var rm = document.getElementById('rangeModule');
+                if (rm) {
+                  var rr = rm.getBoundingClientRect();
+                  var avBottom = 16 + 64;
+                  if (rr && rr.top > avBottom + 6 && rr.top < avBottom + 44) g = Math.round(rr.top - avBottom);
+                }
+              } catch (eG) { }
+              return Math.max(14, Math.min(28, g));
+            }
+            window.__p7MmGapY = mmGapY;
+            var gapY = mmGapY(vh);
             var mmLeft = 28;
             try {
               var rmEl = document.getElementById('rangeModule');
@@ -21136,12 +21317,12 @@
               try {
                 var nEl = document.getElementById('navCard');
                 var nR = nEl ? nEl.getBoundingClientRect() : null;
-                if (nR && nR.bottom > 20) top = Math.round(nR.bottom + 10);
+                if (nR && nR.bottom > 20) top = Math.round(nR.bottom + gapY);
               } catch (eNc) { }
             }
             if (!(top > 0) && elClock) {
               var cr = elClock.getBoundingClientRect();
-              if (cr && cr.bottom > 0) top = Math.round(cr.bottom + 10);
+              if (cr && cr.bottom > 0) top = Math.round(cr.bottom + gapY);
             }
             if (!(top > 0)) top = Math.round(vh * 0.42);
 
@@ -21151,7 +21332,7 @@
               var qeR = qeEl ? qeEl.getBoundingClientRect() : null;
               if (qeR && qeR.top > top + 80) qeTop = qeR.top;
             } catch (eQe) { }
-            var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - 14));
+            var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - gapY));
             var maxW = Math.max(200, Math.round(vw - mmLeft * 2));
             var maxImgSide = Math.round(maxW * 1.5);
             var imgSide = Math.min(want, maxImgSide);
@@ -21211,11 +21392,10 @@
           function pushCamRatio(r) {
             window.__p7MinimapRatio = r;
             try { if (window.__setMinimapCamRatio) window.__setMinimapCamRatio(r); } catch (e) { }
-            // beta48：小地图滑入/滑出 460ms 内每帧重算音控卡片横向居中；仅导航卡片激活或起止帧重算导航卡片布局，避免无导航时每帧无效回流
+            // beta48：小地图滑入/滑出 460ms 内每帧重算音控卡片横向居中；导航卡仅在起止帧校正，避免逐帧回流与闪烁抽搐
             try { if (window.__syncSongMetaX) window.__syncSongMetaX(); } catch (e) { }
             try {
-              var _navOn = !!(document.body && document.body.classList.contains('nav-card-on'));
-              if ((_navOn || r <= 0 || r >= 1) && window.__navCard && window.__navCard.layout) window.__navCard.layout();
+              if ((r <= 0 || r >= 1) && window.__navCard && window.__navCard.layout) window.__navCard.layout();
             } catch (e) { }
           }
 
@@ -21451,6 +21631,7 @@
               hookApi();
               // beta38：先量出目标几何（此处会上报宽度；此时滑入进度仍为 0，镜头保持不动）
               measure();
+              try { if (window.__navCard && window.__navCard.layout) window.__navCard.layout(); } catch (e) { }
               try { if (window.__syncSongMetaX) window.__syncSongMetaX(); } catch (e) { }   // beta48：开启即接管避让
               if (!(state.r > 0)) { state.r = 0; }
               stagePaint();
@@ -21463,6 +21644,7 @@
             } else {
               stopPoll();
               state.p = 0;
+              try { if (window.__navCard && window.__navCard.layout) window.__navCard.layout(); } catch (e) { }
               try { if (window.__syncSongMetaX) window.__syncSongMetaX(); } catch (e) { }   // beta48：滑出过程逐帧跟随（pushCamRatio 里还会再同步）
               if (elClock) { elClock.style.transform = 'none'; elClock.style.opacity = ''; elClock.style.pointerEvents = ''; }
               if (elCard) elCard.style.pointerEvents = 'none';
@@ -21569,6 +21751,38 @@
               show: function (which) { if (state.on) setPage(which === 'map' ? 'map' : 'clock', true); return state.page; },
               openMap: function () { openSystemMap(); },
               layout: function () { return measure(); },
+              targetWidth: function () {
+                try {
+                  var vw = window.innerWidth, vh = Math.max(window.innerHeight, 1);
+                  var base = 0, bar = document.getElementById('rangeBar');
+                  if (bar) { var bb = bar.getBoundingClientRect(); base = Math.round(bb.width) || Math.round(bb.height); }
+                  if (elClock) { var cwr = elClock.getBoundingClientRect(); if (cwr && cwr.width > 0) base = Math.max(base, Math.round(cwr.width)); }
+                  if (!base || base < 8) base = Math.round(vw * 0.20);
+                  var m = screenModeNow(), want = Math.round(base * modeFactor(m));
+                  var mmLeft = 28;
+                  var rmEl = document.getElementById('rangeModule');
+                  if (rmEl) { var rmR = rmEl.getBoundingClientRect(); if (rmR && rmR.left > 4 && rmR.left < vw * 0.25) mmLeft = Math.round(rmR.left); }
+                  var g = (typeof window.__p7MmGapY === 'function') ? window.__p7MmGapY(vh) : Math.max(16, Math.round(vh * 0.018));
+                  var top = 0;
+                  if (document.body && document.body.classList.contains('nav-card-on')) {
+                    var nEl = document.getElementById('navCard');
+                    if (nEl) { var nR = nEl.getBoundingClientRect(); if (nR && nR.bottom > 20) top = Math.round(nR.bottom + g); }
+                  }
+                  if (!(top > 0) && elClock) { var cr = elClock.getBoundingClientRect(); if (cr && cr.bottom > 0) top = Math.round(cr.bottom + g); }
+                  if (!(top > 0)) top = Math.round(vh * 0.42);
+                  var qeTop = vh, qeEl = document.getElementById('quickEntryRow');
+                  if (qeEl) { var qeR = qeEl.getBoundingClientRect(); if (qeR && qeR.top > top + 80) qeTop = qeR.top; }
+                  var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - g));
+                  var maxW = Math.max(200, Math.round(vw - mmLeft * 2));
+                  var maxImgSide = Math.round(maxW * 1.5);
+                  var imgSide = Math.min(want, maxImgSide);
+                  if (maxH > 0 && imgSide > maxH) imgSide = maxH;
+                  if (imgSide < 64) imgSide = Math.max(64, Math.min(want, maxImgSide, maxH > 0 ? maxH : 64));
+                  if (imgSide > maxImgSide) imgSide = maxImgSide;
+                  if (imgSide < 24) imgSide = 24;
+                  return Math.min(maxW, Math.round(imgSide * 2 / 3));
+                } catch (eTW) { return 0; }
+              },
               // v2.2.22-mmhttp：取帧网络诊断（deliver=http/js、http url、seq、失败次数、推送年龄）
               net: function () {
                 return {
@@ -22703,44 +22917,42 @@
         } catch (eRmL) { }
         var baseLeft = rmLeft;
         var maxW = Math.max(240, vw - baseLeft * 2);
-        var idealW = Math.round(Math.max(430, nhRaw * 2.08));
-        var baseW = is13 ? Math.round(Math.min(maxW, Math.max(idealW, vw * 0.68))) : Math.round(Math.min(maxW, Math.max(idealW, vw * 0.28)));
-        var baseNh = Math.min(nhRaw, Math.max(118, Math.round(baseW / 1.88)));
+        var mmOpen = false;
+        try {
+          var mvSt = (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.state === 'function') ? window.__MINIMAP_VIEW.state() : null;
+          mmOpen = !!(mvSt && mvSt.on);
+        } catch (eMv) { mmOpen = false; }
 
-        var mmR = Number(window.__p7MinimapRatio);
-        if (!isFinite(mmR)) {
-          var mmOpenFallback = false;
-          try {
-            var mvSt = (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.state === 'function') ? window.__MINIMAP_VIEW.state() : null;
-            mmOpenFallback = !!(mvSt && mvSt.on);
-          } catch (eMv) { mmOpenFallback = false; }
-          mmR = mmOpenFallback ? 1 : 0;
-        }
-        mmR = Math.max(0, Math.min(1, mmR));
-
-        var mapLeft = baseLeft, mapW = 0;
-        if (mmR > 0.001) {
+        var targetMapW = 0;
+        if (mmOpen) {
           try {
             var st = document.getElementById('mmStage');
-            var sr = st ? st.getBoundingClientRect() : null;
-            if (sr && sr.width >= 8 && sr.height >= 8) {
-              mapLeft = Math.max(baseLeft, Math.round(sr.left));
-              mapW = Math.max(240, Math.round(sr.width));
-              el._lastMapLeft = mapLeft;
-              el._lastMapW = mapW;
-            }
-          } catch (eS) { }
-          if (!(mapW >= 8) && el._lastMapW >= 8) {
-            mapLeft = el._lastMapLeft;
-            mapW = el._lastMapW;
-          }
+            var sw = st ? parseFloat(st.style.width) : 0;
+            if (isFinite(sw) && sw >= 240) targetMapW = Math.round(sw);
+          } catch (eSw) { }
         }
-        if (!(mapW >= 8)) { mapLeft = baseLeft; mapW = baseW; }
-        var mapNh = Math.min(nhRaw, Math.max(118, Math.round(mapW / 1.88)));
+        if (!(targetMapW >= 240)) {
+          try {
+            if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.targetWidth === 'function') {
+              var tw = Number(window.__MINIMAP_VIEW.targetWidth());
+              if (isFinite(tw) && tw >= 240) targetMapW = Math.round(tw);
+            }
+          } catch (eTw) { }
+        }
 
-        var left = baseLeft + (mapLeft - baseLeft) * mmR;
-        var w = baseW + (mapW - baseW) * mmR;
-        var nh = baseNh + (mapNh - baseNh) * mmR;
+        var idealW = Math.round(Math.max(410, nhRaw * 2.02));
+        // 1/3 屏：未开地图时宽度直接与开地图后的宽度一致，不再过宽
+        var baseW = is13
+          ? Math.min(maxW, Math.max(240, targetMapW || Math.round(vw * 0.43)))
+          : Math.round(Math.min(maxW, Math.max(idealW, vw * 0.28)));
+        var mapW = Math.min(maxW, Math.max(240, targetMapW || baseW));
+
+        // 开关地图期间保持卡片高度与 --nh 恒定，消除上下跳动与字号闪烁抽搐
+        var refW = Math.min(baseW, mapW);
+        var nh = Math.min(nhRaw, Math.max(118, Math.round(refW / 1.88)));
+        var left = baseLeft;
+        var w = mmOpen ? mapW : baseW;
+        var prevW = parseFloat(el.card.style.width) || w;
         el.card.style.left = left.toFixed(1) + 'px';
         el.card.style.top = top + 'px';
         el.card.style.width = w.toFixed(1) + 'px';
@@ -22749,24 +22961,26 @@
         fitNavDist();
         fitNavMeta();
         alignRangeBar();
-        // 导航卡开启且小地图展开时，保持小地图紧贴导航卡正下方 10px 处且左右严格对齐
+        if (w > prevW + 2) {
+          if (el._settleTimer) clearTimeout(el._settleTimer);
+          el._settleTimer = setTimeout(function () {
+            el._settleTimer = null;
+            fitNavDist();
+            fitNavMeta();
+          }, 440);
+        }
+        // 导航卡开启且小地图展开时，保持小地图紧贴导航卡正下方 gapY 处（与头像到档位间距一致）
         try {
           if (!el._syncingMm && document.body && document.body.classList.contains('nav-card-on')) {
             var st2 = document.getElementById('mmStage');
             if (st2 && st2.classList.contains('mm-on')) {
               var sr2 = st2.getBoundingClientRect();
-              var wantTop = Math.round(top + nh + 10);
+              var gapY = (typeof window.__p7MmGapY === 'function') ? window.__p7MmGapY(vh) : Math.max(16, Math.round(vh * 0.018));
+              var wantTop = Math.round(top + nh + gapY);
               if (sr2 && (Math.abs(sr2.top - wantTop) > 2 || Math.abs(sr2.left - left) > 2)) {
                 if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.layout === 'function') {
                   el._syncingMm = true;
                   try { window.__MINIMAP_VIEW.layout(); } finally { el._syncingMm = false; }
-                  var sr3 = st2.getBoundingClientRect();
-                  if (sr3 && sr3.width >= 240 && mmR >= 0.99 && Math.abs(Math.round(sr3.width) - w) > 1) {
-                    w = Math.round(sr3.width);
-                    el.card.style.width = w.toFixed(1) + 'px';
-                    fitNavDist();
-                    fitNavMeta();
-                  }
                 }
               }
             }
