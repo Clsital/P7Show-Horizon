@@ -38,7 +38,7 @@ const ev = async e => (await send('Runtime.evaluate', { expression: e, returnByV
     return info;
   };
   await size(1028,708);
-  await send('Page.navigate',{url:require('url').pathToFileURL(process.cwd()+'/P7Show-v231/assets/index.html').href});
+  await send('Page.navigate',{url:require('url').pathToFileURL(process.cwd()+'/app/src/main/assets/index.html').href});
   for(let i=0;i<70 && !await ev('!!window.__p7?.model');i++)await wait(500);
   assert(await ev('!!window.__p7?.model'),JSON.stringify(errors.slice(0,4)));
   await ev('document.getElementById("aboutOverlay").style.display="none";document.getElementById("p7wxPv_clear")?.click()');

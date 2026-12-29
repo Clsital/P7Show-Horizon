@@ -1,7 +1,7 @@
 # P7 SHOW · 暮光版（v2.3.1）— 回家续接开发文档
 
 > 仓库地址：`https://github.com/Clsital/P7Show-Horizon.git`（分支：`main`）  
-> 最后更新：2026-12-26（已集成新能源 3D 车牌系统 + 夜晚/充电车牌压暗）
+> 最后更新：2026-12-29（已升级为完整 Android Gradle 源码工程，更新 `OFFICIAL_SIGN_SHA256` 消除非官方签名弹窗）
 
 ---
 
@@ -19,7 +19,7 @@
 
 ## 2. 已完成的核心功能清单
 
-1. **3D 随动天空穹顶 + 透视地面着色器**（`P7Show-v231/assets/horizon.js`、`horizon.css`）
+1. **3D 随动天空穹顶 + 透视地面着色器**（`app/src/main/assets/horizon.js`、`horizon.css`）
    - 四个时段：**清晨（`morning`）、正午（`daylight`）、傍晚（`twilight`）、夜晚（`night`）**。
    - 天空与地面随镜头滑动同步旋转，并与 v2.3.1 GPS 航向联动。
    - 时段切换具备 **1.1 秒平滑过渡动画**（双穹顶交叉淡入淡出、地面参数插值、HDR 环境贴图平滑切换、UI 文字色过渡）。
@@ -50,20 +50,27 @@
 P7Show-Horizon/
 ├── P7-Debug.html                    # 电脑实时调试台（模拟档位/电量/充电/时间/三种屏宽）
 ├── preview-server.cjs               # 本地无缓存调试服务器（http://127.0.0.1:8765/）
-├── Start-Preview.cmd                # Windows 一键启动脚本（自动校验解压底包并打开调试台）
-├── setup.ps1                        # 下载并校验官方 P7Show_v2.3.1.apk，解压缺失车模资源
+├── Start-Preview.cmd                # Windows 一键启动脚本
+├── build-apk.ps1                    # Gradle 编译 Release APK 并校验签名脚本
+├── build.gradle / settings.gradle   # Android Gradle 工程配置
+├── gradlew / gradlew.bat / gradle/  # Gradle Wrapper（8.9）
+├── LICENSE                          # 上游开源协议
 ├── look/check231.cjs                # Chrome 无头自动化回归测试脚本
 ├── HOME-HANDOFF.md                  # 本文档
-└── P7Show-v231/
-    ├── build-local.ps1              # 本地重打包 + zipalign + v2/v3 签名 + 逐条校验脚本
-    └── assets/
-        ├── index.html               # 主页面（已接入 horizon + carplate）
-        ├── horizon.js               # 3D 天空/地面/HDR/充电场景/车牌亮度联动
-        ├── horizon.css              # 暮光版布局、HUD、抽屉与响应式样式
-        ├── carplate.js              # 新能源 3D 车牌绘制、校验、挂载与亮度接口
-        ├── fonts/RCG-NEV.otf        # 新能源车牌专用字体
-        ├── MiSans-Light.woff2       # 小米字体（细体）
-        └── MiSans-Bold.woff2        # 小米字体（粗体）
+└── app/
+    ├── build.gradle                 # 模块构建与 Release 签名配置
+    └── src/main/
+        ├── AndroidManifest.xml      # 清单与服务声明
+        ├── java/                    # 原生 Android 源码（含自有签名指纹校验）
+        ├── res/                     # 图标、主题与字符串资源
+        └── assets/                  # 3D 车模、原生脚本与暮光版前端资源
+            ├── index.html           # 主页面（已接入 horizon + carplate）
+            ├── horizon.js           # 3D 天空/地面/HDR/充电场景/车牌亮度联动
+            ├── horizon.css          # 暮光版布局、HUD、抽屉与响应式样式
+            ├── carplate.js          # 新能源 3D 车牌绘制、校验、挂载与亮度接口
+            ├── fonts/RCG-NEV.otf    # 新能源车牌专用字体
+            ├── MiSans-Light.woff2   # 小米字体（细体）
+            └── MiSans-Bold.woff2    # 小米字体（粗体）
 ```
 
 ---
@@ -77,21 +84,18 @@ P7Show-Horizon/
    git clone https://github.com/Clsital/P7Show-Horizon.git
    cd P7Show-Horizon
    ```
-3. （可选）如果带回了办公室的 `P7Show_v2.3.1.apk`，直接放到仓库根目录，可跳过从 GitHub 下载。
-4. 双击 `Start-Preview.cmd`（或命令行运行 `powershell -ExecutionPolicy Bypass -File setup.ps1` 后 `node preview-server.cjs`），浏览器访问 `http://127.0.0.1:8765/`。
-5. 修改 `P7Show-v231/assets/` 下的文件后，浏览器直接 **F5 刷新**即可看到实时效果。
+3. 双击 `Start-Preview.cmd`（或命令行运行 `node preview-server.cjs`），浏览器访问 `http://127.0.0.1:8765/`。
+4. 修改 `app/src/main/assets/` 下的文件后，浏览器直接 **F5 刷新**即可看到实时效果。
 
-### 4.2 在家打包 APK（如需出包）
-1. 配置环境变量：`JAVA_HOME`（JDK 17）和 `ANDROID_HOME`（安装 SDK Build Tools 36）。
-2. 如需直接覆盖车上已安装的办公室版本，将带回的 `P7Show-Horizon-key.zip` 解压，把 `debug.jks` 放到：
-   `P7Show-v231/build/debug.jks`（切勿提交到 Git）。
+### 4.2 在家编译 APK（如需出包）
+1. 配置环境变量：`JAVA_HOME`（JDK 17）和 `ANDROID_HOME`（安装 Android SDK Platform 36 与 Build Tools 36+）。
+2. 如需直接覆盖车上已安装的暮光版，将签名密钥放到 `signing/horizon.jks`（已被 `.gitignore` 忽略，切勿提交到 Git），或配置 `signing.properties`。
 3. 在仓库根目录执行：
    ```powershell
-   .\setup.ps1
-   .\P7Show-v231\build-local.ps1
+   .\build-apk.ps1
    ```
-4. 产物位于 `P7Show-v231/dist/P7Show-Horizon-2.3.1.apk`。
-   > 注意：该包沿用官方 P7Show v2.3.1 包名，若车机上装有官方原版，需先卸载官方版再安装。
+4. 产物位于 `dist/P7Show-Horizon-2.3.1.apk`。
+   > 注意：该包沿用官方 P7Show v2.3.1 包名 `com.xpeng.p7show`，但签名证书已切换为暮光版自有指纹，启动无“非官方签名”弹窗；若车机上装有官方原版，需先卸载官方版再安装。
 
 ---
 
@@ -100,7 +104,7 @@ P7Show-Horizon/
 > 我正在开发小鹏 P7 车机 3D 车模应用 **P7 SHOW · 暮光版**（仓库当前目录 `P7Show-Horizon`），请先阅读根目录的 `HOME-HANDOFF.md` 了解现状。  
 > 规则：
 > 1. 保留官方 P7Show v2.3.1 所有原生功能（SR、融合地图、胎压、天气、车辆控制、自定义设置等），不要删减。
-> 2. 所有前端改动都在 `P7Show-v231/assets/` 下进行（`index.html`、`horizon.js`、`horizon.css`、`carplate.js`）。
+> 2. 所有前端改动都在 `app/src/main/assets/` 下进行（`index.html`、`horizon.js`、`horizon.css`、`carplate.js`）。
 > 3. **不要每次修改都重新打包 APK**，先让我通过 `http://127.0.0.1:8765/` 调试台确认效果后再打包。
 > 4. 注意本项目使用 **Three.js r148**（无 `THREE.SRGBColorSpace`），且 `p7biglight.glb` 车窗材质使用 `transmission`。
 

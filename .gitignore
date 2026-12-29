@@ -1,16 +1,36 @@
-/*.apk
-/P7Show-v231/build/
-/P7Show-v231/dist/
-/P7Show-v231/assets/*
-!/P7Show-v231/assets/index.html
-!/P7Show-v231/assets/horizon.js
-!/P7Show-v231/assets/horizon.css
-!/P7Show-v231/assets/carplate.js
-!/P7Show-v231/assets/fonts/
-!/P7Show-v231/assets/fonts/*
-!/P7Show-v231/assets/MiSans-*.woff2
-!/P7Show-v231/assets/LICENSE.txt
-/look/*
-!/look/check231.cjs
+# Gradle / Android build & cache
+build/
+.gradle/
+app/build/
+.cxx/
+.kotlin/
+captures/
+dist/
+
+# IDE
+.idea/
+*.iml
+
+# Local config & signing material (NEVER commit!)
+local.properties
+signing.properties
+/signing/
 *.jks
 *.keystore
+
+# Backups & artifacts
+backup/
+.handoff/backup/
+.backup/
+*.apk
+*.bak
+*.bak-*
+*.bak_*
+
+# Test artifacts (keep regression script)
+/look/*
+!/look/check231.cjs
+
+# OS
+Thumbs.db
+.DS_Store

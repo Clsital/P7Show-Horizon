@@ -2,7 +2,7 @@
 
 基于开源项目 [**P7Show v2.3.1**](https://github.com/Hades-Heyds/P7Show/releases/tag/v2.3.1) 深度定制的极简风格 3D 车机桌面，面向 **小鹏 P7（8295P）**。
 
-本项目 **100% 保留官方 v2.3.1 原生能力**（仪表 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制、外观/内饰/镀铬条/轮毂自定义等），仅对前端 UI、3D 渲染与交互体验进行定制；重打包脚本校验确保 APK 内的原生 DEX 与系统资源与官方底包保持字节级一致。
+本项目已升级为**完整 Android Gradle 源码工程**（包名沿用 `com.xpeng.p7show`，版本号 `2.3.1-horizon` / `versionCode 451`），**100% 保留官方 v2.3.1 原生能力**（仪表 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制、外观/内饰/镀铬条/轮毂自定义等），并将签名校验指纹更新为本发行版证书（启动不再弹出“非官方签名版本”警告，同时保留防二次打包倒卖校验）。
 
 > 适配三种分屏比例：**1/3 分屏（`800 × 990`）**、**2/3 分屏（`1440 × 990`）**、**全屏（`2400 × 1200`）**。
 
@@ -47,7 +47,7 @@
 
 ### 6. 桌面调试台与本地无损重打包工具链
 - **桌面调试台（`P7-Debug.html`）**：支持三屏比例切换、六门独立/全开全关控制、SR 与地图实时模拟、档位/电量/充电/天气/时段模拟、左上角系统头像参考线，以及实时默认视角微调与参数导出。
-- **本地打包与校验（`setup.ps1`、`P7Show-v231/build-local.ps1`）**：自动下载并校验官方 v2.3.1 底包，仅替换前端资源，执行 `zipalign` + APK v2/v3 签名及全部条目字节级完整性校验。
+- **完整 Android Gradle 源码编译与自有签名校验（`gradlew.bat`、`build-apk.ps1`）**：不再依赖官方 APK 重打包，直接从源码编译生成 Release APK（v2/v3 签名），`MainActivity.java` 的 `OFFICIAL_SIGN_SHA256` 已更新为本发行版证书指纹，消除“检测到非官方签名版本”弹窗。
 
 ---
 
@@ -58,19 +58,27 @@ P7Show-Horizon/
 ├── P7-Debug.html                  # 电脑端实时调试台
 ├── preview-server.cjs             # 本地无缓存调试服务器（http://127.0.0.1:8765/）
 ├── Start-Preview.cmd              # Windows 一键启动预览脚本
-├── setup.ps1                      # 下载并校验官方 P7Show_v2.3.1.apk，解压车模资源
+├── build-apk.ps1                  # Gradle 编译 Release APK 并校验签名脚本
+├── build.gradle / settings.gradle # Android Gradle 工程配置
+├── gradlew / gradlew.bat / gradle/# Gradle Wrapper（8.9）
+├── LICENSE                        # 上游开源许可协议（完整保留）
 ├── look/check231.cjs              # Chrome 无头自动化回归检查脚本
 ├── HOME-HANDOFF.md                # 开发交接与架构备忘
-└── P7Show-v231/
-    ├── build-local.ps1            # 本地重打包、签名与逐条字节校验脚本
-    └── assets/
-        ├── index.html             # 主页面（集成暮光版与新能源车牌）
-        ├── horizon.js             # 天空/地面/环境反射/阴影/充电/车漆过渡核心逻辑
-        ├── horizon.css            # 暮光版 HUD、分屏自适应与抽屉样式
-        ├── carplate.js            # 新能源 3D 车牌渲染、校验与亮度联动
-        ├── fonts/RCG-NEV.otf      # 新能源车牌字体
-        ├── MiSans-Light.woff2     # MiSans 细体
-        └── MiSans-Bold.woff2      # MiSans 粗体
+└── app/
+    ├── build.gradle               # 应用模块构建与 Release 签名配置
+    ├── proguard-rules.pro         # ProGuard 规则
+    └── src/main/
+        ├── AndroidManifest.xml    # 应用清单与车机分屏/服务声明
+        ├── java/                  # 原生 Android 源码（含自有签名指纹校验）
+        ├── res/                   # 应用图标、主题与字符串资源
+        └── assets/                # 3D 车模、原生脚本与暮光版前端资源
+            ├── index.html         # 主页面（集成暮光版与新能源车牌）
+            ├── horizon.js         # 天空/地面/环境反射/阴影/充电/车漆过渡核心逻辑
+            ├── horizon.css        # 暮光版 HUD、分屏自适应与抽屉样式
+            ├── carplate.js        # 新能源 3D 车牌渲染、校验与亮度联动
+            ├── fonts/RCG-NEV.otf  # 新能源车牌字体
+            ├── MiSans-Light.woff2 # MiSans 细体
+            └── MiSans-Bold.woff2  # MiSans 粗体
 ```
 
 ---
@@ -78,28 +86,30 @@ P7Show-Horizon/
 ## 电脑端预览与开发
 
 1. 安装 **Node.js 22+**，克隆本仓库。
-2. 双击根目录 `Start-Preview.cmd`（或手动运行 `powershell -ExecutionPolicy Bypass -File .\setup.ps1` 后执行 `node preview-server.cjs`）。
-   - 首次运行会自动从上游 Release 下载并校验官方 `P7Show_v2.3.1.apk`，解压缺失的 3D 车模与基础资源。
-3. 浏览器打开 `http://127.0.0.1:8765/` 即可进入实时调试台；修改 `P7Show-v231/assets/` 下的文件后直接刷新生效。
+2. 双击根目录 `Start-Preview.cmd`（或手动运行 `node preview-server.cjs`）。
+3. 浏览器打开 `http://127.0.0.1:8765/` 即可进入实时调试台；修改 `app/src/main/assets/` 下的文件后直接刷新生效。
 
 ---
 
-## 本地打包 APK
+## 本地编译 APK
 
 1. 准备环境：
    - 配置 `JAVA_HOME`（**JDK 17**）
-   - 配置 `ANDROID_HOME`（安装 **Android SDK Build Tools 36+**）
-2. 在仓库根目录使用 PowerShell 执行：
+   - 配置 `ANDROID_HOME`（安装 **Android SDK Platform 36** 与 **Build Tools 36+**）
+2. 准备签名密钥（已被 `.gitignore` 忽略，**切勿提交到仓库**）：
+   - 将发行签名密钥放到 `signing/horizon.jks`，或创建 `signing.properties` 指定 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`。
+   - 若使用自行生成的密钥，请同步更新 `app/src/main/java/com/show/p7/MainActivity.java` 中的 `OFFICIAL_SIGN_SHA256`。
+3. 在仓库根目录使用 PowerShell 执行：
    ```powershell
-   .\setup.ps1
-   .\P7Show-v231\build-local.ps1
+   .\build-apk.ps1
    ```
-3. 签名后的产物输出在 `P7Show-v231/dist/P7Show-Horizon-2.3.1.apk`。
+   （或直接运行 `.\gradlew.bat assembleRelease`）
+4. 签名后的产物输出在 `dist/P7Show-Horizon-2.3.1.apk`。
 
 > **签名与安装说明**
-> - 首次构建会自动生成本机调试密钥 `P7Show-v231/build/debug.jks`（已被 `.gitignore` 忽略，**切勿提交到仓库**）。
-> - 若需要在多台电脑间保持同一签名以便在车机上直接覆盖升级，请自行通过安全渠道备份并复用同一份 `debug.jks`。
-> - 本改版沿用官方包名但签名不同：**若车机已安装官方原版 P7Show，请先卸载原版再安装暮光版**（卸载会清除应用配置）。
+> - 本发行版源码编译时使用 `signing/horizon.jks` 签名，且 `MainActivity.java` 的 `OFFICIAL_SIGN_SHA256` 已匹配该证书指纹（`7cbf9164ee3b8c6325d189a319e822a9ab81de3a61fb9501af9e26ed73b0f55a`），启动**不再弹出“检测到非官方签名版本”警告**。
+> - 沿用此前暮光版同一份签名密钥，车机上可直接覆盖升级暮光版而**不会丢失配置**。
+> - 本改版沿用官方包名 `com.xpeng.p7show` 但签名不同：**若车机已安装官方原版 P7Show，请先卸载原版再安装暮光版**（卸载会清除应用配置）。
 
 ---
 

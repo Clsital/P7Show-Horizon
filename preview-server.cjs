@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = __dirname;
-const ASSETS = path.join(ROOT, 'P7Show-v231', 'assets');
+const ASSETS = path.join(ROOT, 'app', 'src', 'main', 'assets');
 const PORT = Number(process.env.PORT || 8765);
 
 const MIME = {
