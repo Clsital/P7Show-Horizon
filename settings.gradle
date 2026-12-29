@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "P7Show"
+rootProject.name = "P7Show-Horizon"
 include ':app'
