@@ -333,6 +333,7 @@ const toastEl = document.getElementById('toast');
 let vp = { w: 1440, h: 990, name: '2/3 屏' };
 let showAvatarGuide = true;
 let mock = { soc: 76, rangeWltp: 388, gear: 4, gearSelection: 4, speedKmh: 60, charging: false, obcVolt: 392.4, obcCur: 155.0, dccsCurr: 155.0, dccsSumu: 28.4, offline: false };
+let lastDriveKmh = 60, lastReverseKmh = 6;
 let mockTimer = null;
 let ready = false;
 
@@ -816,6 +817,15 @@ document.getElementById('gearBtns').addEventListener('click', e => {
     mock.offline = false;
     mock.gear = +btn.dataset.gear;
     mock.gearSelection = +btn.dataset.gear;
+    if (mock.gear === 3) {
+      mock.speedKmh = lastReverseKmh;
+      document.getElementById('spdSlider').value = mock.speedKmh;
+      document.getElementById('spdVal').textContent = mock.speedKmh + ' km/h';
+    } else if (mock.gear === 1) {
+      mock.speedKmh = lastDriveKmh;
+      document.getElementById('spdSlider').value = mock.speedKmh;
+      document.getElementById('spdVal').textContent = mock.speedKmh + ' km/h';
+    }
   }
   pushMock();
 });
@@ -831,6 +841,8 @@ document.getElementById('socSlider').addEventListener('input', e => {
 // Speed slider
 document.getElementById('spdSlider').addEventListener('input', e => {
   mock.speedKmh = +e.target.value;
+  if (mock.gear === 3) lastReverseKmh = mock.speedKmh;
+  else if (mock.gear === 1) lastDriveKmh = mock.speedKmh;
   document.getElementById('spdVal').textContent = mock.speedKmh + ' km/h';
   pushMock();
 });

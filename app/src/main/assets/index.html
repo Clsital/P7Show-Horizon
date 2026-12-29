@@ -3694,7 +3694,7 @@
         </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">频谱</div>
-          <button id="drawerSpectrumBtn" class="skyBtn" type="button">频谱：开</button>
+          <button id="drawerSpectrumBtn" class="skyBtn" type="button">频谱：关</button>
           <div id="freqColorWrap">
             <div id="freqColorTitle">频谱光亮颜色</div>
             <div id="freqColorRow"></div>
@@ -6958,10 +6958,132 @@
         if (!hex || hex.charAt(0) !== '#' || hex.length < 7) return { r: 0x2A, g: 0x2A, b: 0x2A };
         return { r: parseInt(hex.substr(1, 2), 16), g: parseInt(hex.substr(3, 2), 16), b: parseInt(hex.substr(5, 2), 16) };
       }
+      // 门板 P7 | t_cabin_d.001 包含多个连通组件（前门上饰板/高音区域、前后门下方音响罩、扶手缝线等）。
+      // 丹拿红内饰下，上区域应为银色、下方音响罩应为黑色；按顶点索引连通分量拆分子网格以独立着色。
+      function isSideDoorNodeForInterior(o) {
+        if (!o) return false;
+        var tag = ((o.name || '') + ' ' + ((o.parent && o.parent.name) || '')).toLowerCase();
+        if (tag.indexOf('glowocc') >= 0) return false;
+        return (tag.indexOf('door_dside_f') >= 0 || tag.indexOf('door_pside_f') >= 0 ||
+                tag.indexOf('door_dside_r') >= 0 || tag.indexOf('door_pside_r') >= 0);
+      }
+      function splitDoorInteriorPanel(mesh, baseMat) {
+        if (!mesh || !mesh.parent || !mesh.geometry) return null;
+        if (mesh.userData && mesh.userData.__doorPanelSplit) return null;
+        var geom = mesh.geometry;
+        var posAttr = geom.attributes && geom.attributes.position;
+        var idxAttr = geom.index;
+        if (!posAttr || !idxAttr || idxAttr.count < 3) return null;
+        var vCount = posAttr.count;
+        var iArr = idxAttr.array;
+        var iCount = iArr.length;
+        // 构建顶点邻接表（仅基于索引，纯 ES5）
+        var adj = new Array(vCount);
+        var vi;
+        for (vi = 0; vi < vCount; vi++) adj[vi] = [];
+        var t;
+        for (t = 0; t < iCount; t += 3) {
+          var a = iArr[t], b = iArr[t + 1], c = iArr[t + 2];
+          adj[a].push(b, c);
+          adj[b].push(a, c);
+          adj[c].push(a, b);
+        }
+        var compOf = new Int32Array(vCount);
+        for (vi = 0; vi < vCount; vi++) compOf[vi] = -1;
+        var compRole = [];
+        var cid = 0;
+        var stack = [];
+        for (vi = 0; vi < vCount; vi++) {
+          if (compOf[vi] >= 0) continue;
+          var minY = 1e9, maxY = -1e9, minZ = 1e9, maxZ = -1e9;
+          stack.length = 0;
+          stack.push(vi);
+          compOf[vi] = cid;
+          while (stack.length > 0) {
+            var u = stack.pop();
+            var py = posAttr.getY(u);
+            var pz = posAttr.getZ(u);
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+            if (pz < minZ) minZ = pz;
+            if (pz > maxZ) maxZ = pz;
+            var nbs = adj[u];
+            for (var ni = 0; ni < nbs.length; ni++) {
+              var nb = nbs[ni];
+              if (compOf[nb] < 0) {
+                compOf[nb] = cid;
+                stack.push(nb);
+              }
+            }
+          }
+          var role = 'other';
+          if (minY >= 0.065 && maxZ <= -0.38) {
+            role = 'upper';
+          } else if (maxY <= -0.04 && (maxZ <= -0.38 || minZ >= 0.25)) {
+            role = 'lower';
+          }
+          compRole.push(role);
+          cid++;
+        }
+        var upperTris = [], lowerTris = [], otherTris = [];
+        for (t = 0; t < iCount; t += 3) {
+          var va = iArr[t], vb = iArr[t + 1], vc = iArr[t + 2];
+          var r = compRole[compOf[va]];
+          if (r === 'upper') { upperTris.push(va, vb, vc); }
+          else if (r === 'lower') { lowerTris.push(va, vb, vc); }
+          else { otherTris.push(va, vb, vc); }
+        }
+        if (!upperTris.length && !lowerTris.length) return null;
+        mesh.userData = mesh.userData || {};
+        mesh.userData.__doorPanelSplit = true;
+        function makeSubGeo(tris) {
+          var g = geom.clone();
+          var arr = (vCount > 65535) ? new Uint32Array(tris) : new Uint16Array(tris);
+          g.setIndex(new THREE.BufferAttribute(arr, 1));
+          g.clearGroups();
+          g.computeBoundingBox();
+          g.computeBoundingSphere();
+          return g;
+        }
+        function makeRoleMesh(tris, roleName, suffix) {
+          var rm = (typeof baseMat.clone === 'function') ? baseMat.clone() : baseMat;
+          if (!rm.color) rm.color = new THREE.Color();
+          rm.userData = {
+            __doorPanelRole: roleName,
+            __origPbr: {
+              metalness: (baseMat.userData && baseMat.userData.__origPbr) ? baseMat.userData.__origPbr.metalness : ((typeof rm.metalness === 'number') ? rm.metalness : 0),
+              roughness: (baseMat.userData && baseMat.userData.__origPbr) ? baseMat.userData.__origPbr.roughness : ((typeof rm.roughness === 'number') ? rm.roughness : 1)
+            }
+          };
+          var sm = new THREE.Mesh(makeSubGeo(tris), rm);
+          sm.name = (mesh.name || 'doorPanel') + suffix;
+          sm.position.copy(mesh.position);
+          sm.rotation.copy(mesh.rotation);
+          sm.scale.copy(mesh.scale);
+          sm.castShadow = mesh.castShadow;
+          sm.receiveShadow = mesh.receiveShadow;
+          sm.renderOrder = mesh.renderOrder;
+          sm.userData.__doorPanelSplit = true;
+          sm.userData.__doorPanelRole = roleName;
+          mesh.parent.add(sm);
+          return rm;
+        }
+        if (otherTris.length > 0) {
+          mesh.geometry = makeSubGeo(otherTris);
+        } else {
+          mesh.visible = false;
+        }
+        var createdMats = [];
+        if (upperTris.length > 0) createdMats.push(makeRoleMesh(upperTris, 'upper', '__doorUpper'));
+        if (lowerTris.length > 0) createdMats.push(makeRoleMesh(lowerTris, 'lower', '__doorLower'));
+        return createdMats;
+      }
       function collectInteriorMaterials(root) {
         if (!root) return;
+        var splitCandidates = [];
         root.traverse(function (o) {
           if (!o.isMesh) return;
+          if (o.userData && o.userData.__doorPanelRole) return;
           var mats = Array.isArray(o.material) ? o.material : [o.material];
           for (var mi = 0; mi < mats.length; mi++) {
             var m = mats[mi];
@@ -6980,8 +7102,18 @@
             if (mi === 0) o.material = mat;
             else o.material[mi] = mat;
             interiorMats.push(mat);
+            if (m.name === 'P7 | t_cabin_d.001' && isSideDoorNodeForInterior(o) && !(o.userData && o.userData.__doorPanelSplit)) {
+              splitCandidates.push({ mesh: o, mat: mat });
+            }
           }
         });
+        // 在 traverse 完成后再拆分子网格并挂到父节点，避免遍历中修改 children
+        for (var si = 0; si < splitCandidates.length; si++) {
+          var created = splitDoorInteriorPanel(splitCandidates[si].mesh, splitCandidates[si].mat);
+          if (created && created.length) {
+            for (var ci = 0; ci < created.length; ci++) interiorMats.push(created[ci]);
+          }
+        }
       }
       function applyInteriorColorJs(hex, key) {
         if (!interiorMats.length) {
@@ -6994,6 +7126,29 @@
         for (var i = 0; i < interiorMats.length; i++) {
           var m = interiorMats[i];
           if (!m || !m.color) continue;
+          var role = (m.userData && m.userData.__doorPanelRole) || '';
+          if (k === 'red' && role === 'upper') {
+            m.color.setRGB(0.62, 0.63, 0.65);
+            m.metalness = 0.50;
+            m.roughness = 0.26;
+            if (m.emissive) {
+              if (m.userData.__origEmis === undefined) m.userData.__origEmis = m.emissive.getHex();
+              m.emissive.setHex(0x000000);
+            }
+            m.needsUpdate = true;
+            continue;
+          }
+          if (k === 'red' && role === 'lower') {
+            m.color.setRGB(0.028, 0.029, 0.031);
+            m.metalness = 0.06;
+            m.roughness = 0.52;
+            if (m.emissive) {
+              if (m.userData.__origEmis === undefined) m.userData.__origEmis = m.emissive.getHex();
+              m.emissive.setHex(0x000000);
+            }
+            m.needsUpdate = true;
+            continue;
+          }
           var tune = interiorTuneOf(k, m.name);
           var gain = (typeof tune.gain === 'number' && tune.gain > 0) ? tune.gain : 1.0;
           m.color.setRGB(cr * gain, cg * gain, cb * gain);
@@ -7979,6 +8134,21 @@
       };
       var trunkCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
       var trunkCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      // 倒车（R 档）专属视角（2/3 屏为实调参数，1/3 屏与全屏按同构图比例适配）
+      var REVERSE_CAM_PRESETS = {
+        P7:    { yaw: 147.1, pitch: 4.5, width: 0.685, offX: 0.065, offY: 0.025 },
+        P13:   { yaw: 147.1, pitch: 4.5, width: 0.900, offX: 0.040, offY: -0.065 },
+        PFull: { yaw: 147.1, pitch: 4.5, width: 0.540, offX: 0.045, offY: 0.085 }
+      };
+      var reverseCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      var reverseCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      var isReverse = false;              // 是否处于 R 档倒车视角
+      var currentGearCamState = 'P';      // 当前档位镜头态：'P' | 'R' | 'D'
+      var lastGearCamState = null;        // 上次档位镜头态（用于检测 P↔R↔D 切换）
+      var lastVisibleGearCamState = null; // 上次前台可见帧的档位镜头态（用于 360 环视退出后补播过渡动画）
+      var isGearTween = false;            // 本轮缓动是否为档位切换（启用起步柔缓 ease-in-out）
+      var pendingVisibleTween = false;    // 后台/360 遮挡期间待补播的相机过渡
+      var pendingVisibleGearTween = false;
       function caseViewAngleOf(k) { return CASE_VIEW_ANGLE[k] || CASE_VIEW_ANGLE.P7; }
       function caseViewDir(k) {
         var a = caseViewAngleOf(k);
@@ -8183,6 +8353,17 @@
             trunkCamTarget[dk].copy(c);
             trunkCamPos[dk].copy(c).addScaledVector(thDir, tdist * Math.cos(trp));
             trunkCamPos[dk].y = c.y + tdist * Math.sin(trp);
+          }
+          var rc = REVERSE_CAM_PRESETS[dk];
+          if (rc) {
+            var rryaw = rc.yaw * Math.PI / 180, rrp = rc.pitch * Math.PI / 180;
+            var rhDir = new THREE.Vector3(Math.sin(rryaw), 0, Math.cos(rryaw)).normalize();
+            var rph = projHalf(rhDir);
+            var rdist = Math.max(rph.x / (rc.width * tanH), rph.y / (0.42 * tanV));
+            if (!isFinite(rdist) || rdist <= 0.001) rdist = 4.801;
+            reverseCamTarget[dk].copy(c);
+            reverseCamPos[dk].copy(c).addScaledVector(rhDir, rdist * Math.cos(rrp));
+            reverseCamPos[dk].y = c.y + rdist * Math.sin(rrp);
           }
         });
         // 非 P 档（正车尾 180° / 车尾偏 20°）：距离沿用历史定距公式
@@ -8513,7 +8694,7 @@
           + ' | NATIVE=' + NATIVE + ' model=' + (!!model));
       }
       // 归位到指定情况（key）：有记忆角度用记忆视角，否则用代码默认视角；「恢复默认」才清除记忆
-      function applyCaseDefault(k) {
+      function applyCaseDefault(k, isGear) {
         // v2.2.3：充电场景进行中不动作，避免充电机位被档位/分屏归位覆盖
         if (chargeSceneActive) {
           console.log('[CASE] applyCaseDefault skip k=' + k + ' (chargeSceneActive=true，不覆盖充电机位)');
@@ -8546,7 +8727,7 @@
         // 旧写法单靠 NATIVE（hasNativeLayer 返回 false 时整条原生归位链被静默跳过，
         // 而原生层接管渲染时 Three.js 画面又不可见），表现就是「归位完全不动、停在初始 45°」。
         if (typeof AndroidFilament !== 'undefined') nativeApplyCase(k);
-        if (!NATIVE) beginTween();
+        if (!NATIVE) beginTween(false, !!isGear);
         setLyricSpritePose();
         resetTimer();
         try { updateViewModeBtns(); } catch (eVMb) { }
@@ -8610,16 +8791,19 @@
         return true;
       }
       // beta56：双击空白处保留「恢复当前场景默认视角」动作（记录的自定义视角由设置页「记忆角度」管理）
-      // 档位变化处理：进入非 P 切到非 P 默认镜头，回 P 档恢复 P 档视角与歌词；并联动充电模式
-      function onGearChanged(p) {
+      // 档位变化处理：支持 P / R / D 三态专属机位与平滑球面过渡动画；并联动充电模式
+      function onGearChanged(p, camState) {
+        var nextState = camState || (p ? 'P' : 'D');
+        var prevIsP = isP;
         isP = p;
+        isReverse = (nextState === 'R');
+        currentGearCamState = nextState;
         if (typeof setHorizonDriving === 'function') setHorizonDriving(!p);
-        console.log('[GEAR] onGearChanged p=' + p + ' model=' + (!!model) + ' chargeSceneActive=' + chargeSceneActive + ' dMapOn=' + dMapOn + ' mode=' + getScreenMode() + ' inner=' + window.innerWidth + 'x' + window.innerHeight + ' screen=' + (window.screen ? window.screen.width : 0) + ' dpr=' + (window.devicePixelRatio || 1));
-        // v2.x：D档地图——档位翻转时按开关与连接状态执行过渡动画+HOME/拉起前台（不依赖 3D model）；
-        // dMapTakeOver=true 表示 P→非P 已启动过渡动画（视角交给动画，跳过默认视角归位，不污染 6 情况视角记录）
-        var dMapTakeOver = dMapOnGear(p);
+        console.log('[GEAR] onGearChanged p=' + p + ' state=' + nextState + ' model=' + (!!model) + ' chargeSceneActive=' + chargeSceneActive + ' dMapOn=' + dMapOn + ' mode=' + getScreenMode() + ' inner=' + window.innerWidth + 'x' + window.innerHeight + ' screen=' + (window.screen ? window.screen.width : 0) + ' dpr=' + (window.devicePixelRatio || 1));
+        // v2.x：D档地图——仅 P↔非P 翻转时触发 HOME/拉起前台，避免 P↔R 误触发 D 档地图逻辑
+        var dMapTakeOver = (prevIsP !== p) ? dMapOnGear(p) : false;
         if (p) {
-          // 回 P：若过渡动画还在进行（档位快速回 P），取消动画并恢复正常交互，随后归位 P 档默认视角
+          // 回 P/R：若过渡动画还在进行（档位快速回 P），取消动画并恢复正常交互，随后归位目标视角
           if (dMapAnim) {
             dMapAnim = null;
             controls.enabled = true;
@@ -8627,26 +8811,29 @@
         }
         if (!model) return;
         if (!p) computeNonPHomePose(); // 兼容旧引用：重算非 P 默认镜头
-        // beta56：档位切换统一归位到「当前场景（档位×分屏）的默认归位视角」——自定义归位视角已取消，
-        //   不再有 customSet 分支，切档后一律回该情况代码默认视角
-        // v48：门联动激活时档位归位让位——门联动优先，门全关后恢复正常归位流程
-        // v2.3 修复：档位变化一律归位。animate 内的归位目标每帧按「胎压运镜 > 门联动恢复 > 门联动 > 充电场景 > 6 情况」
-        //   优先级选取，beginTween 只负责启动缓动，不会抢占这些场景的专属机位；旧实现用 gate 直接跳过归位，
-        //   一旦 chargeSceneActive / tpmsOn / doorLinkActive 任一残留为 true，档位切换就永久不跟随（本轮"挂挡视角不变"根因）。
-        console.log('[CASE] gear gate charge=' + chargeSceneActive + ' dMap=' + dMapTakeOver + ' door=' + doorLinkActive + ' doorPrio=' + doorLinkPriority() + ' doorState=' + JSON.stringify(doorState) + ' tpms=' + tpmsOn + ' key=' + getCaseKey());
-        // v2.2.3 修复：先把视角归位到「新档位×分屏」对应的角度表机位，再执行充电场景进入/退出，
-        //   否则 enterChargeScene() 的充电机位会被随后的 applyCaseDefault 覆盖，表现为"充电对侧面"设定丢失。
+        console.log('[CASE] gear gate charge=' + chargeSceneActive + ' dMap=' + dMapTakeOver + ' door=' + doorLinkActive + ' doorPrio=' + doorLinkPriority() + ' doorState=' + JSON.stringify(doorState) + ' tpms=' + tpmsOn + ' key=' + getCaseKey() + ' state=' + nextState);
         if (!dMapTakeOver) {
           if (doorLinkActive && doorLinkPrio) {
             doorLinkSuppressedPrio = doorLinkPrio;
             dropDoorLinkForCase('gear change');
           }
-          applyCaseDefault(getCaseKey());
+          if (isReverse) {
+            var _rk = getCaseKey();
+            if (!reverseCamPos[_rk] || !reverseCamTarget[_rk] || !isFinite(reverseCamPos[_rk].x) || reverseCamPos[_rk].distanceTo(reverseCamTarget[_rk]) <= 0.5) {
+              computeAllCasePoses();
+            }
+            if (!NATIVE && !chargeSceneActive) beginTween(false, true);
+            setLyricSpritePose();
+            resetTimer();
+            try { updateViewModeBtns(); } catch (eVMRev) { }
+          } else {
+            applyCaseDefault(getCaseKey(), true);
+          }
         }
         // v1.55：档位切换联动充电模式——P 档且充电中自动进入充电场景；切非 P 档自动退出充电模式（非 P 档不可充电）
-        if (p && chargeModeOn && !chargeSceneActive) {
+        if (p && !isReverse && chargeModeOn && !chargeSceneActive) {
           enterChargeScene();
-        } else if (!p && chargeModeOn) {
+        } else if ((!p || isReverse) && chargeModeOn) {
           exitChargeMode(false);
         }
         setLyricSpritePose(); // 歌词按档位默认位置刷新
@@ -9587,15 +9774,20 @@
       function resetTimer() { lastActivity = Date.now(); showUI(); }
       var tweenStartTs = 0; // v31：归位缓动开始时间，用于 3s 超时兜底（防 NaN 目标导致 controls 永久锁死）
       var tweenLogged = false; // v202：归位缓动诊断日志一次性标记（每轮缓动只打一次）
-      function beginTween(isIdle) {
+      function beginTween(isIdle, isGear) {
         lensReset();
         isIdleReturnTween = !!isIdle;
+        isGearTween = !!isGear;
         if (typeof pCamDragging !== 'undefined') pCamDragging = false;
         isTweening = true;
         controls.enabled = false;
         tweenStartTs = performance.now();
         tweenLogged = false;
-        console.log('[CASE] beginTween');
+        if (typeof document !== 'undefined' && document.hidden) {
+          pendingVisibleTween = true;
+          if (isGear) pendingVisibleGearTween = true;
+        }
+        console.log('[CASE] beginTween' + (isGear ? ' (gear)' : ''));
       }
       // beta14：胎压视角运镜过渡目标（进入/退出胎压视角时由 toggleTpms 写入；主循环优先运行至该目标，收敛或超时后清空）
       var tpmsTweenPos = null;
@@ -11589,8 +11781,8 @@
             && !LENS.inCar && !LENS.anim && !dMapAnim
             && Date.now() - lastActivity >= IDLE_MS) {
           var _idleKey = getCaseKey();
-          var _idleP = effectiveCasePos(_idleKey);
-          var _idleT = effectiveCaseTarget(_idleKey);
+          var _idleP = (isReverse && reverseCamPos[_idleKey]) ? reverseCamPos[_idleKey] : effectiveCasePos(_idleKey);
+          var _idleT = (isReverse && reverseCamTarget[_idleKey]) ? reverseCamTarget[_idleKey] : effectiveCaseTarget(_idleKey);
           if (_idleP && _idleT && isFinite(_idleP.x) && _idleP.distanceTo(_idleT) >= 1.2
               && (camera.position.distanceTo(_idleP) > 0.04 || controls.target.distanceTo(_idleT) > 0.04)) {
             beginTween(true);
@@ -12802,17 +12994,19 @@
             var snap = window.__adbSnapshot;
             var gearLabel = resolveGearLabel(snap);
             if (gearLabel) {
-              // R/N 沿用驻车构图，充电仍只允许真实 P 档。
+              // R/N 沿用驻车构图体系，但 R 档切入专属倒车视角；充电仍只允许真实 P 档。
               var pNow = gearLabel !== 'D';
+              var gearCamState = (gearLabel === 'D') ? 'D' : ((gearLabel === 'R') ? 'R' : 'P');
               if (lastGearP !== (gearLabel === 'P')) {
                 lastGearP = gearLabel === 'P';
                 if (!lastGearP && chargeModeOn) exitChargeMode(false);
                 updateChargeModeBtn();
               }
-              if (lastIsP === null || pNow !== lastIsP) {
+              if (lastIsP === null || pNow !== lastIsP || lastGearCamState === null || gearCamState !== lastGearCamState) {
                 lastIsP = pNow;
-                console.log('[GEAR] snap gear=' + snap.gear + ' pNow=' + pNow + ' trigger onGearChanged');
-                onGearChanged(pNow);
+                lastGearCamState = gearCamState;
+                console.log('[GEAR] snap gear=' + snap.gear + ' pNow=' + pNow + ' state=' + gearCamState + ' trigger onGearChanged');
+                onGearChanged(pNow, gearCamState);
               }
             }
           } catch (e2) { /* 档位监控失败不阻塞 */ }
@@ -13680,7 +13874,7 @@
       //   叠三层「低分辨率离屏泛光层放大插值」+ 竖直渐变 + 顶部亮边，得到参考图那种一片荧光的光带。
       var freqCanvas = null, freqCtx = null;
       var freqGlowCanvas = null, freqGlowCtx = null; // 泛光离屏层（1/12 分辨率，放大插值天然柔化）
-      var spectrumOn = true;       // 频谱开关：默认开启（关闭时 drawFreq 仅清空画布，不绘制光带）
+      var spectrumOn = false;      // 频谱开关：首次默认关闭，记住上次开/关状态（关闭时 drawFreq 仅清空画布，不绘制光带）
       var prevHeights = null;      // 上一帧跳动能级（0~1）
       function initAudioSpectrum() {
         // 无条件创建 Canvas：保证频谱容器永远存在
@@ -13758,15 +13952,29 @@
         }
         syncMusicPlayerState();
         syncLyricShowState();
-        // 频谱开关：默认开，点击切换 spectrumOn 并更新文案
+        // 频谱开关：首次默认关闭，localStorage 记忆上次开/关状态
+        var SPECTRUM_MEM_KEY = 'p7showSpectrumOn';
+        spectrumOn = false;
+        try { if (localStorage.getItem(SPECTRUM_MEM_KEY) === '1') spectrumOn = true; } catch (eS0) { }
         var spectrumBtn = document.getElementById('drawerSpectrumBtn');
+        function syncSpectrumState() {
+          if (spectrumBtn) {
+            spectrumBtn.textContent = spectrumOn ? '频谱：开' : '频谱：关';
+            spectrumBtn.classList.toggle('on', spectrumOn);
+          }
+          if (!spectrumOn && freqCanvas && freqCtx) {
+            freqCtx.clearRect(0, 0, freqCanvas.width, freqCanvas.height);
+          }
+        }
         if (spectrumBtn) {
           spectrumBtn.addEventListener('click', function () {
             spectrumOn = !spectrumOn;
-            spectrumBtn.textContent = spectrumOn ? '频谱：开' : '频谱：关';
-            spectrumBtn.classList.toggle('on', spectrumOn);
+            try { localStorage.setItem(SPECTRUM_MEM_KEY, spectrumOn ? '1' : '0'); } catch (eS1) { }
+            syncSpectrumState();
+            resetTimer(); showBtns();
           });
         }
+        syncSpectrumState();
       }
       // beta24：频谱带基准高度统一口径 = 屏高 14%（峰值 / 柱高 / 周边卡片定位都以它为基准）
       function freqBandHeightPx() {
@@ -15851,6 +16059,7 @@
             v = 0;
           }
         }
+        if (!isMock && g === 3 && v > 15) v = 15; // R 档倒车车轮速度上限，保持低速自然观感
         if (WHEEL_SPIN_DEBUG && Math.abs(v - wheelTargetKph) > 0.5) {
           console.log('WHEELSPIN v=' + v.toFixed(2) + ' kph');
         }
@@ -15967,24 +16176,43 @@
       //   ① 页面重新可见（切后台再回前台）→ 直接解除；② 连续锁定满 5 分钟 → 解除一次做试探。
       try {
         document.addEventListener('visibilitychange', function () {
-          if (!document.hidden && _framePaceLocked) {
-            _framePaceLocked = false; _paceLockWindows = 0; _paceShortCnt = 0; _paceLongCnt = 0;
-            console.log('[PERF] frame pacing unlock (visibility resume)');
+          _lastFrameTs = 0;
+          if (document.hidden) {
+            window.__p7WasHidden = true;
+          } else {
+            if (_framePaceLocked) {
+              _framePaceLocked = false; _paceLockWindows = 0; _paceShortCnt = 0; _paceLongCnt = 0;
+              console.log('[PERF] frame pacing unlock (visibility resume)');
+            }
+            // 从 360 环视/后台回到前台时，若档位在遮挡期间发生了变化（如 D→R→P），补播平滑过渡动画
+            if (isTweening || (lastVisibleGearCamState !== null && lastVisibleGearCamState !== currentGearCamState)) {
+              pendingVisibleTween = true;
+              pendingVisibleGearTween = true;
+            }
+            window.__p7WasHidden = false;
           }
         });
       } catch (eVis) { }
       function animate() {
         requestAnimationFrame(animate);
+        // 360 环视/后台遮挡期间冻结画面与缓动进度，回到前台后再从上一可见帧平滑过渡
+        if (typeof document !== 'undefined' && document.hidden) {
+          _lastFrameTs = 0;
+          return;
+        }
         // beta15：帧率按用户要求设定为 60fps（技档里的 30fps 不采用）。
         //   做法是「不降帧」：仅在高刷屏（90/120Hz）上按 ~76fps 上限节流，避免无意义重复渲染；
         //   60Hz 屏每帧间隔 16.7ms 均通过，实际就是满 60 帧。
         var _nowTs = (window.performance && performance.now) ? performance.now() : Date.now();
         // v2.2.6-beta22：撤销 beta20 的 30fps 节拍锁，恢复 13ms 快档（高刷屏仅按 ~76fps 上限节流）
         var _frameMinMs = 13.0;
-        if (_lastFrameTs && (_nowTs - _lastFrameTs) < _frameMinMs) return;
+        var _rawDelta = _lastFrameTs ? (_nowTs - _lastFrameTs) : 16.67;
+        if (_lastFrameTs && _rawDelta < _frameMinMs) return;
+        var _frameDelta = _rawDelta;
+        var _animDelta = Math.min(50, Math.max(4, _rawDelta));
+        var _resumedFromGap = pendingVisibleTween || (_rawDelta > 1800);
         // v2.2.6-beta20：记录真实帧间隔分布，供拍频抖动判定
         if (_lastFrameTs) {
-          var _frameDelta = _nowTs - _lastFrameTs;
           if (_frameDelta < 20.0) _paceShortCnt++;
           else if (_frameDelta > 28.0) _paceLongCnt++;
         }
@@ -16109,17 +16337,38 @@
         } else if (doorLinkActive) {
           hP = doorLinkPos;
           hT = doorLinkTarget;
-        } else if (drawerOpen && isP && !doorLinkActive && drawerCamPos[curKey]) {
+        } else if (drawerOpen && isP && !isReverse && !doorLinkActive && drawerCamPos[curKey]) {
           hP = drawerCamPos[curKey];
           hT = drawerCamTarget[curKey];
+        } else if (isReverse && reverseCamPos[curKey] && reverseCamTarget[curKey]) {
+          hP = reverseCamPos[curKey];
+          hT = reverseCamTarget[curKey];
         } else {
           // beta44：归位目标优先用该场景记忆视角（caseCustom*），无记忆用代码默认机位；
           //   且 isTweening=false 时不写相机，用户拖到什么角度就保持什么角度（不再有 5 秒自动归位）
           hP = effectiveCasePos(curKey);
           hT = effectiveCaseTarget(curKey);
         }
-        // Keep the 60 Hz easing rate when frames are dropped.
-        var _twAlpha = 1 - Math.pow(0.92, (_frameDelta || 16.67) / 16.67);
+        // 从 360 环视/后台回到前台时刷新缓动起点或补播档位切换动画，防止 3s 超时瞬间硬切
+        if (_resumedFromGap && model && !NATIVE && !LENS.inCar && !LENS.anim && !tpmsCameraOwned()) {
+          pendingVisibleTween = false;
+          if (isTweening) {
+            tweenStartTs = performance.now();
+            if (pendingVisibleGearTween) isGearTween = true;
+          } else if (lastVisibleGearCamState !== null && lastVisibleGearCamState !== currentGearCamState && hP && hT && isFinite(hP.x) && camera.position.distanceTo(hP) > 0.08) {
+            beginTween(false, true);
+          }
+          pendingVisibleGearTween = false;
+        }
+        // Keep the 60 Hz easing rate when frames are dropped; clamp delta so visibility resume never snaps.
+        var _baseDamp = isGearTween ? 0.935 : 0.92;
+        var _twAlpha = 1 - Math.pow(_baseDamp, _animDelta / 16.67);
+        var _camAlpha = _twAlpha;
+        if (isGearTween && isTweening) {
+          var _twElapsed = Math.max(0, performance.now() - tweenStartTs);
+          var _gearRamp = Math.min(1, 0.18 + 0.82 * (_twElapsed / 220));
+          _camAlpha = _twAlpha * _gearRamp;
+        }
         if (isTweening) {
           // v33：目标防御——hP/hT 必须为有效向量，否则立即结束缓动，杜绝 NaN/undefined 锁死 controls
           if (hP && hT && isFinite(hP.x) && isFinite(hP.y) && isFinite(hP.z) && isFinite(hT.x) && isFinite(hT.y) && isFinite(hT.z) && hP.distanceTo(hT) >= 1.2 && hP.y >= 0.15) {
@@ -16135,10 +16384,10 @@
             var _dTheta = window._twTgtSph.theta - window._twCurSph.theta;
             while (_dTheta > Math.PI) _dTheta -= Math.PI * 2;
             while (_dTheta < -Math.PI) _dTheta += Math.PI * 2;
-            window._twCurSph.radius += (window._twTgtSph.radius - window._twCurSph.radius) * _twAlpha;
-            window._twCurSph.phi    += (window._twTgtSph.phi    - window._twCurSph.phi)    * _twAlpha;
-            window._twCurSph.theta  += _dTheta * _twAlpha;
-            controls.target.lerp(hT, _twAlpha);
+            window._twCurSph.radius += (window._twTgtSph.radius - window._twCurSph.radius) * _camAlpha;
+            window._twCurSph.phi    += (window._twTgtSph.phi    - window._twCurSph.phi)    * _camAlpha;
+            window._twCurSph.theta  += _dTheta * _camAlpha;
+            controls.target.lerp(hT, _camAlpha);
             window._twCurOff.setFromSpherical(window._twCurSph);
             camera.position.copy(controls.target).add(window._twCurOff);
             camera.lookAt(controls.target);
@@ -16149,6 +16398,7 @@
               controls.update();
               isTweening = false;
               isIdleReturnTween = false;
+              isGearTween = false;
               controls.enabled = !chargeSceneActive;
               resetTimer();
               if (doorLinkRestoreActive) doorLinkRestoreActive = false; // v48：门全关恢复缓动到达目标后清除标志，恢复正常归位
@@ -16158,6 +16408,7 @@
           } else {
             isTweening = false;
             isIdleReturnTween = false;
+            isGearTween = false;
             controls.enabled = !chargeSceneActive;
             tpmsTweenPos = null; tpmsTweenTarget = null; // beta14：目标无效时一并清空胎压运镜目标，防止残留
             if (tweenLogged) console.log('[CASE] tween abort invalid target');
@@ -16228,6 +16479,11 @@
             var _dlDx = -_mmShift;
             _tDx = _dlDx + (_openDx - _dlDx) * _dr;
             _tDy = _openDy * _dr;
+          } else if (isReverse && !doorLinkActive) {
+            var _rOff = REVERSE_CAM_PRESETS[_pKey] || REVERSE_CAM_PRESETS.P7;
+            var _rBaseDx = _rOff.offX * innerWidth - _mmShift, _rBaseDy = _rOff.offY * innerHeight;
+            _tDx = _rBaseDx + (_openDx - _rBaseDx) * _dr;
+            _tDy = _rBaseDy + (_openDy - _rBaseDy) * _dr;
           } else if (isP && !doorLinkActive) {
             var _pOff = PARKED_OFF[_pKey] || PARKED_OFF.P7;
             // 打开设置时完全过渡到设置面板专属镜头参数，不再叠加小地图右移，避免车身滑出右边缘
@@ -16250,7 +16506,7 @@
         // 因此分屏/全屏/默认机位/手势旋转缩放/归位缓动都自动跟随；SR 关闭时 root.visible=false，
         // Three 在 projectObject 阶段直接跳过整棵子树（零 draw call、零顶点计算）。
         try { if (window.__SR3D) window.__SR3D.tick(_nowTs); } catch (eSR) { if (window.console) console.error('[SR3D_ERR] ' + (eSR && eSR.message)); }
-        var _hDt = Math.min(0.5, Math.max(0.001, (_frameDelta || 16.7) / 1000));
+        var _hDt = Math.min(0.05, Math.max(0.001, _animDelta / 1000));
         if (typeof tickTpmsFade === 'function') tickTpmsFade(_hDt);
         var _srMockOn = (typeof srMockPreviewActive === 'function' && srMockPreviewActive());
         var _drvOn = !isP || _srMockOn;
@@ -16263,6 +16519,7 @@
         if (typeof tickSkyLightTrans === 'function') tickSkyLightTrans(_hDt);
         if (typeof updateHorizonFrame === 'function') updateHorizonFrame(camera, _hDt);
         renderFrame(); // beta15：Bloom 光晕走 composer，其余情况等价 renderer.render(scene, camera)
+        lastVisibleGearCamState = currentGearCamState;
         } catch (err) {
           if (window.console) console.error('[ANIMATE_ERR] ' + (err && err.message) + ' STACK=' + (err && err.stack ? err.stack.split('\n').slice(0, 8).join(' | ') : ''));
           // v2.1.1 C修复：try 块内的子步骤（drawFreq / updateLyricFollow /
