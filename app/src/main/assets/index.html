@@ -21,7 +21,7 @@
   body.charge-scene::before {
     content: '';
     position: fixed;
-    inset: 0;
+    top: 0; right: 0; bottom: 0; left: 0;
     z-index: -1;
     pointer-events: none;
     background: radial-gradient(circle at 50% 92.5%, rgba(80,170,140,1.1) 0%, rgba(50,105,85,0.7) 32%, #0a0f0d 55%) #0a0f0d;
@@ -36,7 +36,7 @@
     50%  { transform: scale(1.5); }
     100% { transform: scale(1); }
   }
-  #container { position: fixed; inset: 0; }
+  #container { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
   #container canvas { display: block; }
   /* v1.48：左上角续航/电量模块（时间上方、参考图样式）：无底色左对齐，主数值大字号深灰 + km 小字，
      下方绿色电量进度条 + 电量百分比；不显示能耗；v2.0.5：点击模块打开设置抽屉，仅模块区域可点（pointer-events:auto），不影响其余 3D 操作 */
@@ -307,7 +307,7 @@
   /* beta36 r5：背板恢复原版磨砂玻璃风格（rgba(52,56,64,0.24) + blur(22px) saturate(150%)、无描边无投影、
      四边双向渐变淡出）；放在 ::before 上只虚化背板，正文不再被 mask 削淡。 */
   #navCard::before {
-    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; pointer-events: none;
     background: rgba(52, 56, 64, 0.24);
     -webkit-backdrop-filter: blur(22px) saturate(150%);
     backdrop-filter: blur(22px) saturate(150%);
@@ -778,7 +778,7 @@
      层级 600：高于 #drawer(40) 与 #aboutOverlay(300)，开启时盖住全部既有浮层。 */
   #srOverlay {
     position: fixed;
-    inset: 0;
+    top: 0; right: 0; bottom: 0; left: 0;
     z-index: 600;
     display: none;
     background: radial-gradient(120% 88% at 50% 100%, rgba(18,38,58,0.985) 0%, rgba(8,14,22,0.99) 52%, #04070b 100%);
@@ -905,7 +905,7 @@
      窗口比例与当前应用分屏窗口一致：宽 76vw × 高 76vh（宽高比 = 当前 P7Show 窗口宽高比，三分屏/七分屏/全屏自动同步） ===== */
   #aboutOverlay {
     position: fixed;
-    inset: 0;
+    top: 0; right: 0; bottom: 0; left: 0;
     z-index: 300;
     display: none;
     align-items: center;
@@ -1075,7 +1075,7 @@
   /* 自定义名称编辑弹层（双击左上角模块唤起）：此前缺样式导致输入框与按钮常驻左上角，此处补齐；z-index 高于 #aboutOverlay */
   #nameEditMask {
     position: fixed;
-    inset: 0;
+    top: 0; right: 0; bottom: 0; left: 0;
     z-index: 400;
     display: none;
     align-items: center;
@@ -7100,8 +7100,8 @@
               metalness: (typeof mat.metalness === 'number') ? mat.metalness : 0,
               roughness: (typeof mat.roughness === 'number') ? mat.roughness : 1
             };
-            if (mi === 0) o.material = mat;
-            else o.material[mi] = mat;
+            if (Array.isArray(o.material)) o.material[mi] = mat;
+            else o.material = mat;
             interiorMats.push(mat);
             if (m.name === 'P7 | t_cabin_d.001' && isSideDoorNodeForInterior(o) && !(o.userData && o.userData.__doorPanelSplit)) {
               splitCandidates.push({ mesh: o, mat: mat });
@@ -12851,6 +12851,8 @@
       var LAST_AUTO_LAMP_KEY = 'p7showLastAutoLamp';
       var probedLampState = null;
       var lampProbeTried = false;
+      var lampProbeScheduled = false;
+      var lampProbeRetryCount = 0;
       var lastKnownLampStrip = true, lastKnownLampLow = false;
       function loadRecentAutoLamp() {
         try {
@@ -12875,36 +12877,77 @@
         var n = Number(m[1]);
         return isFinite(n) ? n : null;
       }
-      function probeCarLampsOnce() {
-        if (lampProbeTried || lampMode !== 'auto') return;
-        if (!window.AndroidAdbBridge || typeof window.AndroidAdbBridge.execShell !== 'function') return;
+      function applyCarLampProbeOutput(res) {
+        var txt = '';
+        var okFlag = true;
+        if (typeof res === 'string') {
+          try {
+            var jo = JSON.parse(res);
+            if (jo && jo.ok === false) okFlag = false;
+            txt = (jo && jo.output) ? String(jo.output) : res;
+          } catch (ej) {
+            txt = res;
+          }
+        }
+        if (!okFlag) {
+          lampProbeRetryCount++;
+          return;
+        }
         lampProbeTried = true;
+        var found = null;
+        var lines = txt.split(/\r?\n/);
+        for (var i = 0; i < lines.length; i++) {
+          var ln = lines[i];
+          var mp = ln.match(/^P7LAMP:([A-Z0-9_]+):(.*)$/);
+          if (!mp) continue;
+          var val = parseLampProbeVal(mp[2]);
+          if (val === null) continue;
+          if (!found) found = {};
+          if (mp[1] === 'BCM_LOW_BEAM') found.lowBeam = val;
+          else if (mp[1] === 'BCM_FRONT_LIGHT_GROUP_MODE') found.frontGroup = val;
+          else if (mp[1] === 'FOG_LIGHTS_SWITCH_XP') found.fog = val;
+        }
+        if (found) {
+          probedLampState = found;
+          lastLampKey = null;
+          syncLamps();
+        }
+      }
+      window.__onCarLampProbeResult = function (res) {
+        lampProbeScheduled = false;
+        applyCarLampProbeOutput(res);
+      };
+      function probeCarLampsOnce() {
+        if (lampProbeTried || lampMode !== 'auto') {
+          lampProbeScheduled = false;
+          return;
+        }
+        if (!window.AndroidAdbBridge) {
+          lampProbeScheduled = false;
+          return;
+        }
+        if (typeof window.AndroidAdbBridge.probeCarLampsAsync === 'function') {
+          try {
+            window.AndroidAdbBridge.probeCarLampsAsync();
+          } catch (eAsync) {
+            lampProbeScheduled = false;
+            lampProbeRetryCount++;
+          }
+          return;
+        }
+        if (typeof window.AndroidAdbBridge.execShell !== 'function') {
+          lampProbeScheduled = false;
+          return;
+        }
         try {
           var cmd = "sh -c 'L=$(cmd car_service list_properties 2>/dev/null); for P in BCM_LOW_BEAM BCM_FRONT_LIGHT_GROUP_MODE FOG_LIGHTS_SWITCH_XP; do ID=$(echo \"$L\" | grep -w \"$P\" | grep -oE \"0x[0-9a-fA-F]+\" | head -n1); if [ -n \"$ID\" ]; then V=$(cmd car_service get-property-value \"$ID\" 2>/dev/null | tr \"\\n\" \" \"); echo \"P7LAMP:$P:$V\"; fi; done'";
           var res = window.AndroidAdbBridge.execShell(cmd);
-          var txt = '';
-          if (typeof res === 'string') {
-            try { var jo = JSON.parse(res); txt = (jo && jo.output) ? String(jo.output) : res; } catch (ej) { txt = res; }
-          }
-          var found = null;
-          var lines = txt.split(/\r?\n/);
-          for (var i = 0; i < lines.length; i++) {
-            var ln = lines[i];
-            var mp = ln.match(/^P7LAMP:([A-Z0-9_]+):(.*)$/);
-            if (!mp) continue;
-            var val = parseLampProbeVal(mp[2]);
-            if (val === null) continue;
-            if (!found) found = {};
-            if (mp[1] === 'BCM_LOW_BEAM') found.lowBeam = val;
-            else if (mp[1] === 'BCM_FRONT_LIGHT_GROUP_MODE') found.frontGroup = val;
-            else if (mp[1] === 'FOG_LIGHTS_SWITCH_XP') found.fog = val;
-          }
-          if (found) {
-            probedLampState = found;
-            lastLampKey = null;
-            syncLamps();
-          }
-        } catch (e) { }
+          lampProbeScheduled = false;
+          applyCarLampProbeOutput(res);
+        } catch (e) {
+          lampProbeScheduled = false;
+          lampProbeRetryCount++;
+        }
       }
       // 每轮 ADB 快照（500ms）同步一次车灯状态；无数据(null) 的项保持现状，避免误灭灯
       function syncLamps() {
@@ -12933,7 +12976,8 @@
             // 行驶中重开 App 时 dumpsys lastEvent 尚未触发大灯事件：保持最近已知灯态，并单次主动探测当前值
             strip = lastKnownLampStrip;
             low = lastKnownLampLow;
-            if (adbConnected && !lampProbeTried) {
+            if (adbConnected && !lampProbeTried && !lampProbeScheduled && lampProbeRetryCount < 3) {
+              lampProbeScheduled = true;
               setTimeout(probeCarLampsOnce, 900);
             }
           } else {
@@ -16294,11 +16338,11 @@
         dMapTick(); // v2.x：D档地图过渡动画逐帧推进（NATIVE 原生相机 / Three.js 相机双路径）
         if (window.__p7MusicPlayerOn !== false) {
           drawFreq();
+          pollLyricData();      // 歌曲卡片刷新与歌词显示开关解耦：仅关闭歌词时音乐卡片仍正常同步
         }
         if (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled()) {
           if (typeof lyricSprite3D !== 'undefined' && lyricSprite3D) lyricSprite3D.visible = false;
         } else {
-          pollLyricData();      // 轮询原生推送的歌词数据（内容变化才处理）
           updateLyricHighlight(); // 按本地时钟推进高亮当前行
           updateLyricPanelVisibility(); // 横竖屏切换兜底（旋转未触发 resize 时）
           updateLyricFollowPose(); // v34：歌词跟随镜头视角每帧刷新（开关开启时）

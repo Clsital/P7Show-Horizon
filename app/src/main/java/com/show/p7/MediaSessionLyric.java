@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -262,8 +263,18 @@ public final class MediaSessionLyric {
             long elapsed = SystemClock.elapsedRealtime() - ps.getLastPositionUpdateTime();
             if (elapsed > 0) j += (long) (elapsed * ps.getPlaybackSpeed());
         }
+        long now = SystemClock.elapsedRealtime();
         long[] prev = posTracker.get(token);
-        posTracker.put(token, new long[]{j, SystemClock.elapsedRealtime()});
+        posTracker.put(token, new long[]{j, now});
+        // 定期清理长时间未更新的旧会话 token，避免常驻运行数周后哈希表无限增长
+        if (posTracker.size() > 16) {
+            Iterator<Map.Entry<String, long[]>> it = posTracker.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<String, long[]> entry = it.next();
+                long[] val = entry.getValue();
+                if (val == null || now - val[1] > 120000L) it.remove();
+            }
+        }
         return prev != null && j > prev[0] + 100L;
     }
 

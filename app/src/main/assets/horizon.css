@@ -421,7 +421,8 @@ body #songCoverImg {
 }
 body.charge-scene #songMeta,
 body.charge-scene #p7wxBadge,
-body.charge-scene #mmStage {
+body.charge-scene #mmStage,
+body.charge-scene #navCard {
   display: none !important;
 }
 /* 天气状态角标上移至右下音乐卡片上方，避免遮挡播放/切歌按钮 */

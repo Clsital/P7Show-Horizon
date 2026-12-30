@@ -44,8 +44,9 @@ const server = http.createServer((req, res) => {
   }
   if (cleanUrl.startsWith('/app/')) {
     const rel = cleanUrl.slice('/app/'.length);
-    const full = path.resolve(ASSETS, rel);
-    if (!full.startsWith(path.resolve(ASSETS))) {
+    const assetsRoot = path.resolve(ASSETS);
+    const full = path.resolve(assetsRoot, rel);
+    if (full !== assetsRoot && !full.startsWith(assetsRoot + path.sep)) {
       res.writeHead(403);
       res.end('Forbidden');
       return;

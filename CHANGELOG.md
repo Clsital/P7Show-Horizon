@@ -173,7 +173,8 @@
 | `8f920d4` | 2026-12-29 | 升级为完整 Android Gradle 源码工程并启用自有签名指纹校验 |
 | `7c37bdf` | 2026-12-29 | 丹拿红内饰门板修色、R 档视角与 `P↔R↔D` / 360 环视返回补播过渡、频谱开关记忆 |
 | `927b6e7` | 2026-12-29 | 将 Gradle 根工程重命名为 `P7Show-Horizon` 并移除中文路径覆盖配置 |
-| *本轮提交* | 2026-12-30 | 修复重启音乐状态卡住、播放器左置避让原车 UI、LCC 徽标放大对齐电量区、充电自动挂起并恢复 SR/地图、三屏导航卡宽与 `1/3 屏` 字号精调及全屏截边修复、全屏 D 档镜头拉远对齐 `2/3 屏`、`P7-Debug.html` 导航模拟、更新 `README.md` 并新增本文档 |
+| `fe9f72d` | 2026-12-30 | 修复重启音乐状态卡住、播放器左置避让原车 UI、LCC 徽标放大对齐电量区、充电自动挂起并恢复 SR/地图、三屏导航卡宽与 `1/3 屏` 字号精调及全屏截边修复、全屏 D 档镜头拉远对齐 `2/3 屏`、`P7-Debug.html` 导航模拟、更新 `README.md` 并新增本文档 |
+| *本轮提交* | 2026-12-30 | 代码全面审查 10 项修复：修复 `getLatestMediaJson()` 非法 JSON、解耦 `pollLyricData()` 与歌词开关、充电隐藏 `#navCard`、Manifest `<queries>` 补 `com.xiaopeng.musicradio`、MediaSession→XuiService Binder 存活检查与重置、大灯异步探测防阻塞与重试上限、多材质数组安全写回、`onDestroy()` 完整资源回收、6 处 `inset: 0` 兼容替换、`posTracker` 清理/几何体释放/车牌亮度节流/`preview-server.cjs` 路径校验/清理 `app/build.gradle` 乱码注释 |
 
 ---
 

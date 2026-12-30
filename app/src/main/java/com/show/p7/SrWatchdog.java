@@ -88,7 +88,7 @@ public class SrWatchdog {
                     }
                 }
             } finally {
-                main.postDelayed(this, PROBE_PERIOD_MS);
+                if (started) main.postDelayed(this, PROBE_PERIOD_MS);
             }
         }
     };
@@ -125,6 +125,14 @@ public class SrWatchdog {
         }
         started = true;
         main.postDelayed(tick, PROBE_PERIOD_MS);
+    }
+
+    /** 停止看门狗并清理主线程回调（Activity 销毁时调用，避免泄漏） */
+    public synchronized void stop() {
+        started = false;
+        armed = false;
+        main.removeCallbacks(tick);
+        if (sInst == this) sInst = null;
     }
 
     /** 开关切换：打开时重置计数与重试次数，关闭时清异常态。 */

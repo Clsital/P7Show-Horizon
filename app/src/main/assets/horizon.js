@@ -135,7 +135,7 @@ function ensureEnvBlend(w, h, type) {
     return envBlendState;
   }
   if (envBlendState) {
-    try { envBlendState.rt.dispose(); envBlendState.snap.dispose(); envBlendState.mat.dispose(); } catch (e) {}
+    try { envBlendState.rt.dispose(); envBlendState.snap.dispose(); envBlendState.mat.dispose(); if (envBlendState.geo) envBlendState.geo.dispose(); } catch (e) {}
   }
   const makeRT = () => {
     const rt = new THREE.WebGLRenderTarget(w, h, {
@@ -168,8 +168,9 @@ function ensureEnvBlend(w, h, type) {
   });
   const sc = new THREE.Scene();
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  sc.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
-  envBlendState = { w, h, type, rt: makeRT(), snap: makeRT(), mat, sc, cam };
+  const geo = new THREE.PlaneGeometry(2, 2);
+  sc.add(new THREE.Mesh(geo, mat));
+  envBlendState = { w, h, type, rt: makeRT(), snap: makeRT(), mat, geo, sc, cam };
   return envBlendState;
 }
 
@@ -475,6 +476,7 @@ let drvReflAmt = 0;
 let driveBlend = 0;
 let snowBlend = 0;
 let plateBright = 1.0;
+let lastSentPlateBright = -1;
 let contactShadowMesh = null;
 let horizonMode = 'sky'; // 'sky' | 'charge' | 'sr'
 
@@ -1076,7 +1078,10 @@ function updateHorizonFrame(camera, dt) {
     const tgtPlate = skyPlate * (1 - chargeBlend) + 0.18 * chargeBlend;
     plateBright += (tgtPlate - plateBright) * Math.min(1, dt * 3.2);
     if (Math.abs(tgtPlate - plateBright) < 0.004) plateBright = tgtPlate;
-    window.__P7CarPlate.setBrightness(plateBright);
+    if (Math.abs(plateBright - lastSentPlateBright) > 0.001) {
+      lastSentPlateBright = plateBright;
+      window.__P7CarPlate.setBrightness(plateBright);
+    }
   }
 }
 

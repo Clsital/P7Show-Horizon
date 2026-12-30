@@ -18,9 +18,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- v2.2.18-mmbig：targetSdk 36 下包可见性受限，需显式声明才能查询/启动车机系统地图 -->
+    <!-- v2.2.18-mmbig：targetSdk 36 下包可见性受限，需显式声明才能查询/启动车机系统地图与自带音乐 -->
     <queries>
         <package android:name="com.xiaopeng.montecarlo" />
+        <package android:name="com.xiaopeng.musicradio" />
     </queries>
 
     <application

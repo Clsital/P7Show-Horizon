@@ -188,6 +188,11 @@ public class MainActivity extends Activity {
     private volatile String lastLyricJs = null;
     /** XuiService 播放态探测重连节流时刻 */
     private volatile long lastXuiProbeAt = 0L;
+    /** 后台车灯单次异步探测防重入 */
+    private final java.util.concurrent.atomic.AtomicBoolean lampProbing = new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** Activity 销毁标志与看门狗线程引用，供 onDestroy 安全退出 */
+    private volatile boolean activityDestroyed = false;
+    private volatile Thread carProbeWatchdogThread = null;
 
     /** 清空歌词/媒体下发去重键，确保下一次轮询立即推送最新状态 */
     private void resetLyricDedup() {
@@ -294,6 +299,37 @@ public class MainActivity extends Activity {
         public String execShell(String cmd) {
             if (adbClient == null) return "{\"ok\":false,\"message\":\"adb client missing\"}";
             return adbClient.execShell(cmd);
+        }
+
+        /** 异步探测当前车灯状态（在子线程执行 ADB shell，避免阻塞 WebView 主线程渲染） */
+        @JavascriptInterface
+        public void probeCarLampsAsync() {
+            if (adbClient == null || !adbClient.isConnected()) {
+                postCarLampProbeResult("{\"ok\":false,\"message\":\"not connected\"}");
+                return;
+            }
+            if (!lampProbing.compareAndSet(false, true)) return;
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    String res = "{\"ok\":false,\"message\":\"error\"}";
+                    try {
+                        if (adbClient != null && adbClient.isConnected()) {
+                            String cmd = "sh -c 'L=$(cmd car_service list_properties 2>/dev/null); for P in BCM_LOW_BEAM BCM_FRONT_LIGHT_GROUP_MODE FOG_LIGHTS_SWITCH_XP; do ID=$(echo \"$L\" | grep -w \"$P\" | grep -oE \"0x[0-9a-fA-F]+\" | head -n1); if [ -n \"$ID\" ]; then V=$(cmd car_service get-property-value \"$ID\" 2>/dev/null | tr \"\\n\" \" \"); echo \"P7LAMP:$P:$V\"; fi; done'";
+                            res = adbClient.execShell(cmd);
+                        } else {
+                            res = "{\"ok\":false,\"message\":\"not connected\"}";
+                        }
+                    } catch (Throwable th) {
+                        res = "{\"ok\":false,\"message\":" + jsString(String.valueOf(th.getMessage())) + "}";
+                    } finally {
+                        lampProbing.set(false);
+                    }
+                    postCarLampProbeResult(res == null ? "" : res);
+                }
+            }, "lamp-probe");
+            t.setDaemon(true);
+            t.start();
         }
 
         @JavascriptInterface
@@ -1916,14 +1952,25 @@ public class MainActivity extends Activity {
         // 避免其他应用或重启前的暂停态 MediaSession 遮蔽小鹏原生正在播放的歌曲
         if (!msLyric.playing) {
             IBinder mc = mediaCenterBinder;
+            if (mc != null && !mc.isBinderAlive()) {
+                mediaCenterBinder = null;
+                mc = null;
+            }
             long nowProbe = SystemClock.elapsedRealtime();
             if (mc == null && nowProbe - lastXuiProbeAt >= LYRIC_RECONNECT_DELAY_MS) {
                 lastXuiProbeAt = nowProbe;
                 mc = connectMediaCenter();
                 if (mc != null) mediaCenterBinder = mc;
             }
-            if (mc != null && fetchPlayStatus(mc) == 0) {
-                return false;
+            if (mc != null) {
+                int xuiSt = fetchPlayStatus(mc);
+                if (xuiSt == 0) {
+                    lastMsPushKey = "";
+                    return false;
+                }
+                if (xuiSt < 0 && !mc.isBinderAlive()) {
+                    mediaCenterBinder = null;
+                }
             }
         }
         String coverKey = (msLyric.albumArt == null) ? "0" : String.valueOf(msLyric.albumArt.getGenerationId());
@@ -2101,22 +2148,22 @@ public class MainActivity extends Activity {
                                final double progress) {
         final WebView wv = webView;
         if (wv == null) return;
-        final String json = "{song:" + jsString(song == null ? "" : song)
-                + ",artist:" + jsString(artist == null ? "" : artist)
-                + ",lyric:" + (lyric == null ? "null" : jsString(lyric))
-                + ",pos:" + pos
-                + ",status:" + status
-                + ",album:" + jsString(album == null ? "" : album)
-                + ",albumUri:" + jsString(albumUri == null ? "" : albumUri)
-                + ",cover:" + (cover == null ? "null" : jsString(cover))
-                + ",dur:" + durMs // beta21：曲目总时长（毫秒），-1 未知
-                + ",cur:" + jsString(cur == null ? "" : cur)      // v2.2.0：原生已选定的当前行（含 800ms 前视）
-                + ",next:" + jsString(next == null ? "" : next)    // v2.2.0：下一行
-                + ",fresh:" + (fresh ? "true" : "false")           // v2.2.0：15 秒有效期标志
-                + ",src:" + jsString(src == null ? "" : src)       // v2.2.0：数据来源
-                + ",progress:" + (progress < 0 ? "-1" : String.format(Locale.US, "%.3f", progress)) // v2.2.0：0~1，-1 未知
-                + ",dbg:" + jsString(dbg == null ? "" : dbg)
-                + ",ts:" + System.currentTimeMillis() + "}";
+        final String json = "{\"song\":" + jsString(song == null ? "" : song)
+                + ",\"artist\":" + jsString(artist == null ? "" : artist)
+                + ",\"lyric\":" + (lyric == null ? "null" : jsString(lyric))
+                + ",\"pos\":" + pos
+                + ",\"status\":" + status
+                + ",\"album\":" + jsString(album == null ? "" : album)
+                + ",\"albumUri\":" + jsString(albumUri == null ? "" : albumUri)
+                + ",\"cover\":" + (cover == null ? "null" : jsString(cover))
+                + ",\"dur\":" + durMs // beta21：曲目总时长（毫秒），-1 未知
+                + ",\"cur\":" + jsString(cur == null ? "" : cur)      // v2.2.0：原生已选定的当前行（含 800ms 前视）
+                + ",\"next\":" + jsString(next == null ? "" : next)    // v2.2.0：下一行
+                + ",\"fresh\":" + (fresh ? "true" : "false")           // v2.2.0：15 秒有效期标志
+                + ",\"src\":" + jsString(src == null ? "" : src)       // v2.2.0：数据来源
+                + ",\"progress\":" + (progress < 0 ? "-1" : String.format(Locale.US, "%.3f", progress)) // v2.2.0：0~1，-1 未知
+                + ",\"dbg\":" + jsString(dbg == null ? "" : dbg)
+                + ",\"ts\":" + System.currentTimeMillis() + "}";
         final String js = "window.__lyricData=" + json + ";";
         lastLyricJson = json;
         lastLyricJs = js;
@@ -2384,10 +2431,36 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void postCarLampProbeResult(final String res) {
+        final WebView wv = webView;
+        if (wv == null || activityDestroyed) return;
+        final String js = "if(window.__onCarLampProbeResult)window.__onCarLampProbeResult(" + jsString(res == null ? "" : res) + ");";
+        wv.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    wv.evaluateJavascript(js, null);
+                } catch (Exception ignore) {
+                }
+            }
+        });
+    }
+
     @Override
     protected void onDestroy() {
+        activityDestroyed = true;
         releaseMicCapture();
         stopLyricPolling();
+        hideFloatWindow();
+        if (srWatchdog != null) {
+            try { srWatchdog.stop(); } catch (Throwable ignore) { }
+            srWatchdog = null;
+        }
+        Thread cpw = carProbeWatchdogThread;
+        if (cpw != null) {
+            try { cpw.interrupt(); } catch (Throwable ignore) { }
+            carProbeWatchdogThread = null;
+        }
         // v1.0 §7：释放会话状态机定时器（只清本地计时，不发 RPC；仪表侧已由 onStop 的 stop 收尾）
         try {
             LinkSession.shutdown();
@@ -2499,7 +2572,7 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 int fails = 0;
                 long nextTryAt = 0L;
-                while (true) {
+                while (!activityDestroyed && !Thread.currentThread().isInterrupted()) {
                     try {
                         if (adbClient != null && adbClient.isConnected()) {
                             boolean fresh = carProbeClient != null && carProbeClient.isFresh();
@@ -2526,6 +2599,7 @@ public class MainActivity extends Activity {
                 }
             }
         }, "carprobe-watchdog");
+        carProbeWatchdogThread = worker;
         worker.setDaemon(true);
         worker.start();
     }
