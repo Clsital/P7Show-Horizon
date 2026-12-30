@@ -1,5 +1,6 @@
 # Gradle / Android build & cache
 build/
+caragent/build/
 .gradle/
 app/build/
 .cxx/

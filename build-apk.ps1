@@ -12,7 +12,7 @@ try {
     $srcApk = if (Test-Path $signedApk) { $signedApk } elseif (Test-Path $unsignedApk) { $unsignedApk } else { throw 'Release APK not found' }
 
     New-Item -ItemType Directory -Force -Path dist | Out-Null
-    $outApk = 'dist\P7Show-Horizon-2.3.1.apk'
+    $outApk = 'dist\P7Show-Horizon-2.4.0.apk'
     Copy-Item -LiteralPath $srcApk -Destination $outApk -Force
 
     if ($env:JAVA_HOME -and $env:ANDROID_HOME -and (Test-Path "$env:ANDROID_HOME\build-tools")) {

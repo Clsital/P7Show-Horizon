@@ -227,6 +227,36 @@
         <button class="btn" id="mapMockBtn">地图模拟：关</button>
         <button class="btn" id="navMockBtn">导航模拟：关</button>
       </div>
+      <div class="btn-row c2" id="carThemeBtns">
+        <button class="btn" data-theme="day">车机白天</button>
+        <button class="btn" data-theme="night">车机黑夜</button>
+      </div>
+      <div class="btn-row c3" id="turnBtns">
+        <button class="btn" data-turn="left">左转灯</button>
+        <button class="btn" data-turn="right">右转灯</button>
+        <button class="btn" data-turn="hazard">双闪</button>
+      </div>
+      <div class="btn-row c4" id="lightGroupBtns">
+        <button class="btn active" data-lg="0">灯组0关</button>
+        <button class="btn" data-lg="1">灯组1光剑</button>
+        <button class="btn" data-lg="2">灯组2近光</button>
+        <button class="btn" data-lg="3">灯组3自动</button>
+      </div>
+      <div class="btn-row c1">
+        <button class="btn" id="lowBeamBtn">近光信号：关</button>
+      </div>
+      <div class="btn-row c4" id="chgSimBtns">
+        <button class="btn active" data-chg="unplug">拔枪</button>
+        <button class="btn" data-chg="connected">插枪无功率</button>
+        <button class="btn" data-chg="active">充电中</button>
+        <button class="btn" data-chg="done">充电完成</button>
+      </div>
+      <div class="btn-row c4" id="adasBtns">
+        <button class="btn active" data-adas="off">智驾关</button>
+        <button class="btn" data-adas="acc">ACC</button>
+        <button class="btn" data-adas="lcc">LCC</button>
+        <button class="btn" data-adas="ngp">E版NGP</button>
+      </div>
     </div>
 
     <div class="group">
@@ -273,6 +303,10 @@
       <div class="slider-row">
         <div class="slider-head"><span>上下偏移 offY</span><b id="vCamOffY">0.015</b></div>
         <input id="sCamOffY" type="range" min="-0.25" max="0.15" step="0.005" value="0.015" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-head"><span>镜头广角 fov（越小越平）</span><b id="vCamFov">50.0°</b></div>
+        <input id="sCamFov" type="range" min="24" max="60" step="0.5" value="50" />
       </div>
     </div>
 
@@ -333,7 +367,7 @@ const toastEl = document.getElementById('toast');
 
 let vp = { w: 1440, h: 990, name: '2/3 屏' };
 let showAvatarGuide = true;
-let mock = { soc: 76, rangeWltp: 388, gear: 4, gearSelection: 4, speedKmh: 60, charging: false, obcVolt: 392.4, obcCur: 155.0, dccsCurr: 155.0, dccsSumu: 28.4, offline: false };
+let mock = { soc: 76, rangeWltp: 388, gear: 4, gearSelection: 4, speedKmh: 60, charging: false, chargeGun: 0, chargeStatus: 0, obcVolt: 0, obcCur: 0, dccsCurr: 0, dccsSumu: 0, lturn: 0, rturn: 0, hazard: 0, frontLightGroup: 0, lowBeam: 0, adasMode: 'off', offline: false };
 let lastDriveKmh = 60, lastReverseKmh = 6;
 let mockTimer = null;
 let ready = false;
@@ -376,17 +410,27 @@ function pushMock() {
   const snap = {
     soc: mock.soc,
     rangeWltp: mock.rangeWltp,
+    rangeCltc: mock.rangeWltp ? +(mock.rangeWltp * 1.15).toFixed(1) : null,
     gear: mock.gear,
     gearSelection: mock.gearSelection,
     speed: spMps,
-    chargeStatus: mock.charging ? 2 : 0,
-    obcVolt: mock.charging ? mock.obcVolt : 0,
-    obcCur: mock.charging ? mock.obcCur : 0,
-    dccsCurr: mock.charging ? mock.dccsCurr : 0,
-    dccsSumu: mock.charging ? mock.dccsSumu : 0,
+    chargeStatus: mock.chargeStatus,
+    chargeGun: mock.chargeGun,
+    obcVolt: mock.obcVolt,
+    obcCur: mock.obcCur,
+    dccsCurr: mock.dccsCurr,
+    dccsSumu: mock.dccsSumu,
+    lturn: mock.lturn,
+    rturn: mock.rturn,
+    hazard: mock.hazard,
+    lowBeam: mock.lowBeam,
+    frontLightGroup: mock.frontLightGroup,
     ts: mock.offline ? (Date.now() - 10000) : Date.now()
   };
   w.__adbSnapshot = snap;
+  if (mock.lturn || mock.rturn || mock.hazard) {
+    snap.turnEvAt = Date.now();
+  }
 }
 
 function syncSlidersFromCar() {
@@ -459,6 +503,7 @@ function waitCarReady() {
       syncMusicBtn();
       syncDoorBtns();
       syncSimBtns();
+      syncAdasBridgeMock();
       syncSlidersFromCar();
       syncCamSliders();
     }
@@ -514,6 +559,10 @@ function fillCamSliders(c) {
   document.getElementById('vCamOffX').textContent = Number(c.offX).toFixed(3);
   document.getElementById('sCamOffY').value = c.offY;
   document.getElementById('vCamOffY').textContent = Number(c.offY).toFixed(3);
+  if (c.fov !== undefined) {
+    document.getElementById('sCamFov').value = c.fov;
+    document.getElementById('vCamFov').textContent = Number(c.fov).toFixed(1) + '°';
+  }
 }
 function syncCamSliders() {
   const api = fw() && fw().__p7CamTune;
@@ -528,11 +577,12 @@ function applyCamSliders() {
     pitch: +document.getElementById('sCamPitch').value,
     width: +document.getElementById('sCamW').value,
     offX: +document.getElementById('sCamOffX').value,
-    offY: +document.getElementById('sCamOffY').value
+    offY: +document.getElementById('sCamOffY').value,
+    fov: +document.getElementById('sCamFov').value
   };
   fillCamSliders(api.set(o));
 }
-['sCamYaw','sCamPitch','sCamW','sCamOffX','sCamOffY'].forEach(id => {
+['sCamYaw','sCamPitch','sCamW','sCamOffX','sCamOffY','sCamFov'].forEach(id => {
   document.getElementById(id).addEventListener('input', applyCamSliders);
 });
 document.getElementById('readCamBtn').addEventListener('click', () => {
@@ -560,6 +610,7 @@ document.getElementById('copyCamBtn').addEventListener('click', () => {
     width: +Number(cur.width).toFixed(3),
     offX: +Number(cur.offX).toFixed(3),
     offY: +Number(cur.offY).toFixed(3),
+    fov: cur.fov !== undefined ? +Number(cur.fov).toFixed(1) : undefined,
     dist: cur.dist
   });
   navigator.clipboard?.writeText(text).then(
@@ -608,7 +659,14 @@ document.getElementById('chargeBtn').addEventListener('click', () => {
   const d = fd();
   const cb = d && d.getElementById('drawerChargeModeBtn');
   if (!cb) return;
-  mock.charging = !d.body.classList.contains('charge-scene');
+  const enter = !d.body.classList.contains('charge-scene');
+  mock.charging = enter;
+  mock.chargeStatus = enter ? 2 : 0;
+  mock.chargeGun = enter ? 1 : 0;
+  mock.obcVolt = enter ? 392.4 : 0;
+  mock.obcCur = enter ? 155.0 : 0;
+  mock.dccsCurr = enter ? 155.0 : 0;
+  mock.dccsSumu = enter ? 28.4 : 0;
   pushMock();
   cb.click();
   setTimeout(() => { syncSkyHighlight(); syncSlidersFromCar(); syncDoorBtns(); }, 250);
@@ -779,6 +837,117 @@ document.getElementById('navMockBtn').addEventListener('click', () => {
   syncSimBtns();
   setTimeout(syncSimBtns, 60);
 });
+function syncAdasBridgeMock() {
+  const w = fw();
+  if (!w) return;
+  w.AndroidLccBridge = {
+    getAdas: function () {
+      const now = Date.now();
+      let payload = { xp: 1, acc: 1, ngp: 0, ngpProp: 'SCU_NGP_ST', lccSw: 0, pilotSt: 0, src: 'debug', at: now, ageMs: 0, raw: { SCU_XPILOT_ST: 1, SCU_ACC_ST: 1, SCU_NGP_ST: 0 }, err: '' };
+      if (mock.adasMode === 'acc') {
+        payload = { xp: 1, acc: 3, ngp: 0, ngpProp: 'SCU_NGP_ST', lccSw: 0, pilotSt: 1, src: 'event', at: now, ageMs: 0, raw: { SCU_XPILOT_ST: 1, SCU_ACC_ST: 3, SCU_NGP_ST: 0 }, err: '' };
+      } else if (mock.adasMode === 'lcc') {
+        payload = { xp: 4, acc: 3, ngp: 0, ngpProp: 'SCU_NGP_ST', lccSw: 1, pilotSt: 4, src: 'event', at: now, ageMs: 0, raw: { SCU_XPILOT_ST: 4, SCU_ACC_ST: 3, SCU_NGP_ST: 0 }, err: '' };
+      } else if (mock.adasMode === 'ngp') {
+        payload = { xp: 4, acc: 3, ngp: 3, ngpProp: 'SCU_NGP_ST', lccSw: 1, pilotSt: 5, src: 'event', at: now, ageMs: 0, raw: { SCU_XPILOT_ST: 4, SCU_ACC_ST: 3, SCU_NGP_ST: 3 }, err: '' };
+      }
+      return JSON.stringify(payload);
+    }
+  };
+}
+document.getElementById('carThemeBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-theme]');
+  if (!btn) return;
+  const w = fw();
+  if (!w || typeof w.__onCarNightModeChanged !== 'function') { toast('场景随车机接口未就绪'); return; }
+  const isNight = btn.dataset.theme === 'night';
+  document.querySelectorAll('#carThemeBtns .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  w.__onCarNightModeChanged(isNight);
+  setTimeout(syncSkyHighlight, 250);
+  toast(isNight ? '已模拟车机黑夜模式' : '已模拟车机白天模式');
+});
+document.getElementById('turnBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-turn]');
+  if (!btn) return;
+  const kind = btn.dataset.turn;
+  if (kind === 'left') {
+    mock.lturn = mock.lturn ? 0 : 1;
+    mock.rturn = 0;
+    mock.hazard = 0;
+  } else if (kind === 'right') {
+    mock.rturn = mock.rturn ? 0 : 1;
+    mock.lturn = 0;
+    mock.hazard = 0;
+  } else if (kind === 'hazard') {
+    mock.hazard = mock.hazard ? 0 : 1;
+    mock.lturn = mock.hazard;
+    mock.rturn = mock.hazard;
+  }
+  document.querySelectorAll('#turnBtns .btn').forEach(b => {
+    const k = b.dataset.turn;
+    const on = (k === 'hazard' && mock.hazard) || (k === 'left' && mock.lturn && !mock.hazard) || (k === 'right' && mock.rturn && !mock.hazard);
+    b.classList.toggle('active', !!on);
+  });
+  pushMock();
+  const w = fw();
+  if (w && typeof w.__onFastCarEvent === 'function') w.__onFastCarEvent();
+});
+document.getElementById('lightGroupBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-lg]');
+  if (!btn) return;
+  mock.frontLightGroup = +btn.dataset.lg;
+  document.querySelectorAll('#lightGroupBtns .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  pushMock();
+  const w = fw();
+  if (w && typeof w.__onFastCarEvent === 'function') w.__onFastCarEvent();
+});
+document.getElementById('lowBeamBtn').addEventListener('click', e => {
+  mock.lowBeam = mock.lowBeam ? 0 : 1;
+  e.currentTarget.classList.toggle('active', !!mock.lowBeam);
+  e.currentTarget.textContent = mock.lowBeam ? '近光信号：开' : '近光信号：关';
+  pushMock();
+  const w = fw();
+  if (w && typeof w.__onFastCarEvent === 'function') w.__onFastCarEvent();
+});
+document.getElementById('chgSimBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-chg]');
+  if (!btn) return;
+  const mode = btn.dataset.chg;
+  document.querySelectorAll('#chgSimBtns .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (mode === 'unplug') {
+    mock.charging = false; mock.chargeStatus = 0; mock.chargeGun = 0;
+    mock.obcVolt = 0; mock.obcCur = 0; mock.dccsCurr = 0; mock.dccsSumu = 0;
+  } else if (mode === 'connected') {
+    mock.charging = true; mock.chargeStatus = 2; mock.chargeGun = 1;
+    mock.obcVolt = 0; mock.obcCur = 0; mock.dccsCurr = 0; mock.dccsSumu = 0;
+  } else if (mode === 'active') {
+    mock.charging = true; mock.chargeStatus = 2; mock.chargeGun = 1;
+    mock.obcVolt = 392.4; mock.obcCur = 155.0; mock.dccsCurr = 155.0;
+    mock.dccsSumu = mock.dccsSumu > 0 ? +(mock.dccsSumu + 4.2).toFixed(1) : 28.4;
+    mock.rangeWltp = +(mock.rangeWltp + 18.5).toFixed(1);
+    mock.soc = Math.min(99, mock.soc + 4);
+  } else if (mode === 'done') {
+    mock.charging = false; mock.chargeStatus = 0; mock.chargeGun = 1;
+    mock.obcVolt = 0; mock.obcCur = 0; mock.dccsCurr = 0;
+    mock.soc = 100;
+  }
+  pushMock();
+  setTimeout(syncSkyHighlight, 220);
+  toast('充电模拟：' + btn.textContent);
+});
+document.getElementById('adasBtns').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-adas]');
+  if (!btn) return;
+  mock.adasMode = btn.dataset.adas;
+  document.querySelectorAll('#adasBtns .btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  syncAdasBridgeMock();
+  toast('已切换智驾模拟：' + btn.textContent);
+});
+
 document.getElementById('srMockBtn').addEventListener('click', () => {
   const d = fd();
   const btn = d && d.getElementById('previewSrMockBtn');

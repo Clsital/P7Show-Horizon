@@ -1,7 +1,7 @@
 /*
  * P7 SHOW — 小型新能源汽车号牌
  *
- * 固定按 GA 36 的 480×140 小型新能源号牌样式绘制，号码可自定义并保存在本地。
+ * 固定按 GA 36 的 480×140 小型新能源号牌样式绘制，号码、颜色主题及亮度模式可自定义并保存在本地。
  * 3D 车牌在 p7biglight.glb 加载后挂到车模本身：前牌在前保险杠下方中央的白/黑分界处，
  * 后牌在后保险杠下方黑色饰板中央；两牌随车模旋转、缩放、倒影及 SR 3D 层一起显示。
  */
@@ -9,6 +9,7 @@
   'use strict';
 
   var STORAGE_KEY = 'p7show_car_plate_v1';
+  var STYLE_STORAGE_KEY = 'p7show_car_plate_style_v1';
   var DEFAULT_PLATE = '浙AA88888';
   // 31 个省级行政区简称（不含港澳台）。
   var PROVINCE_ABBR = '京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼';
@@ -17,22 +18,33 @@
   // GA 36—2018 第 2 号修改单（2026-02-28 实施）小型新能源号牌序号：
   // 纯电：D/A/B/C/E/P/Q/R/S/T；非纯电：F/G/H/J/K/L/M/N。
   // 两种序号均为“第一位号段字母 + 第二位数字或字母 + 后四位数字”。
-  var PURE_FIRST = 'DABCE PQRST'.replace(/ /g, '');
+  var PURE_FIRST = 'DABCEPQRST';
   var OTHER_FIRST = 'FGHJKLMN';
   var SECOND_ALLOWED = LETTERS_NO_IO + '0123456789';
   var TEX_W = 1440, TEX_H = 420, TEX_SCALE = 3; // 3 px/mm，480×140mm
   var PLATE_W = 0.48, PLATE_H = 0.14;            // Three.js 场景单位为米
 
+  // 6 款车牌颜色预设（顶部保持白底渐变，确保黑色号码字符在所有主题下高对比度可读）
+  var PLATE_THEMES = [
+    { key: 'green',  label: '经典绿', swatch: '#00c550', stops: ['#ffffff', '#9de3ae', '#36cd70', '#00c550'], badgeTop: '#24ae65', badgeBot: '#07914e', ring: 'rgba(4,94,52,0.72)' },
+    { key: 'blue',   label: '冰川蓝', swatch: '#1a88f0', stops: ['#ffffff', '#a8dcff', '#3ba8f5', '#0d7be5'], badgeTop: '#2c9cf0', badgeBot: '#0c6ac9', ring: 'rgba(12,74,148,0.72)' },
+    { key: 'purple', label: '极光紫', swatch: '#8748eb', stops: ['#ffffff', '#d8beff', '#9f68f5', '#6e32d6'], badgeTop: '#9c63f0', badgeBot: '#5d24bd', ring: 'rgba(72,30,145,0.72)' },
+    { key: 'orange', label: '落日橙', swatch: '#f57622', stops: ['#ffffff', '#ffd2a8', '#ff8e3c', '#e65810'], badgeTop: '#f78836', badgeBot: '#cc4908', ring: 'rgba(148,54,10,0.72)' },
+    { key: 'pink',   label: '樱花粉', swatch: '#eb578e', stops: ['#ffffff', '#ffc4da', '#f571a3', '#d93876'], badgeTop: '#f0699c', badgeBot: '#bd2862', ring: 'rgba(138,26,74,0.72)' },
+    { key: 'mint',   label: '薄荷青', swatch: '#17bfa3', stops: ['#ffffff', '#abf5e6', '#33d4b8', '#0aa187'], badgeTop: '#2ac7ac', badgeBot: '#078570', ring: 'rgba(8,96,82,0.72)' }
+  ];
+
   // 经用户提供的原车渲染照片校准（p7biglight.glb 根坐标系，未乘 model.position.y 偏移）：
   // 前牌贴在车头原有矩形牌照安装面上（该面 x≈±0.24m、y≈0.28~0.42m，中心 y=0.35）；
   // 后牌在尾门下方黑色饰板中央。
   var FRONT_Y = 0.350, FRONT_Z = -2.424, FRONT_BEND = 0.005;
-  // 后保险杠中央原厂面板是平直的（边缘才是弧形收口）。用平面贴合，
-  // 不再做横向内弯，否则两端会被原厂面板的边缘挡在车身后方。
   var REAR_Y = 0.395, REAR_Z = 2.416, REAR_BEND = 0;
   var REAR_TILT_X = -0.27;
 
   var state = { value: DEFAULT_PLATE, kind: 'pure' };
+  var styleState = { theme: 'green', customColor: '#00c550', brightMode: 'auto', manualBright: 1.0 };
+  var autoBrightness = 1.0;
+
   var textureCanvas = null;
   var previewCanvas = null;
   var texture = null;
@@ -40,9 +52,115 @@
   var frontMesh = null;
   var rearMesh = null;
   var plateMat = null;
-  var plateBrightness = 1.0;
   var scratch = null;
   var uiBound = false;
+
+  function clampNum(v, lo, hi, def) {
+    var n = Number(v);
+    if (!isFinite(n)) return def;
+    return Math.max(lo, Math.min(hi, n));
+  }
+
+  function validHex(h) {
+    if (typeof h !== 'string') return '';
+    var s = h.trim();
+    if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+    return '';
+  }
+
+  function hexToRgb(hex) {
+    var h = validHex(hex) || '#00c550';
+    return {
+      r: parseInt(h.substr(1, 2), 16),
+      g: parseInt(h.substr(3, 2), 16),
+      b: parseInt(h.substr(5, 2), 16)
+    };
+  }
+
+  function rgbToHex(r, g, b) {
+    function hx(n) {
+      var v = Math.max(0, Math.min(255, Math.round(n)));
+      var s = v.toString(16);
+      return s.length < 2 ? '0' + s : s;
+    }
+    return '#' + hx(r) + hx(g) + hx(b);
+  }
+
+  function mixHex(c1, c2, t) {
+    var a = hexToRgb(c1), b = hexToRgb(c2);
+    return rgbToHex(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t);
+  }
+
+  function getActiveTheme() {
+    if (styleState.theme === 'custom') {
+      var base = validHex(styleState.customColor) || '#00c550';
+      return {
+        key: 'custom',
+        label: '自定义',
+        swatch: base,
+        stops: ['#ffffff', mixHex('#ffffff', base, 0.38), mixHex('#ffffff', base, 0.78), base],
+        badgeTop: mixHex('#ffffff', base, 0.85),
+        badgeBot: mixHex('#000000', base, 0.78),
+        ring: 'rgba(18,32,28,0.60)'
+      };
+    }
+    for (var i = 0; i < PLATE_THEMES.length; i++) {
+      if (PLATE_THEMES[i].key === styleState.theme) return PLATE_THEMES[i];
+    }
+    return PLATE_THEMES[0];
+  }
+
+  function effectiveBrightness() {
+    var raw = (styleState.brightMode === 'manual') ? styleState.manualBright : autoBrightness;
+    return clampNum(raw, 0.15, 1.35, 1.0);
+  }
+
+  function applyEffectiveBrightness() {
+    var eff = effectiveBrightness();
+    if (plateMat && plateMat.color) plateMat.color.setScalar(eff);
+    if (previewCanvas) {
+      if (styleState.brightMode === 'manual') {
+        var pv = Math.max(0.45, Math.min(1.25, eff));
+        previewCanvas.style.filter = 'brightness(' + pv.toFixed(2) + ')';
+      } else {
+        previewCanvas.style.filter = '';
+      }
+    }
+  }
+
+  function loadStyleStored() {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      var raw = localStorage.getItem(STYLE_STORAGE_KEY);
+      if (!raw) return;
+      var o = JSON.parse(raw);
+      if (!o) return;
+      var th = (typeof o.theme === 'string') ? o.theme : 'green';
+      var okTheme = (th === 'custom');
+      if (!okTheme) {
+        for (var i = 0; i < PLATE_THEMES.length; i++) {
+          if (PLATE_THEMES[i].key === th) { okTheme = true; break; }
+        }
+      }
+      styleState.theme = okTheme ? th : 'green';
+      styleState.customColor = validHex(o.customColor) || '#00c550';
+      styleState.brightMode = (o.brightMode === 'manual') ? 'manual' : 'auto';
+      styleState.manualBright = clampNum(o.manualBright, 0.15, 1.30, 1.0);
+    } catch (e) { /* 忽略损坏存档 */ }
+  }
+
+  function saveStyleStored() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(STYLE_STORAGE_KEY, JSON.stringify({
+          theme: styleState.theme,
+          customColor: styleState.customColor,
+          brightMode: styleState.brightMode,
+          manualBright: styleState.manualBright
+        }));
+      }
+    } catch (e) { }
+  }
 
   function normalize(raw) {
     var s = (raw === null || raw === undefined) ? '' : String(raw);
@@ -112,9 +230,6 @@
     return scratch.getContext('2d');
   }
 
-  // 用 RCG NEV（MIT）新能源车牌专用字形绘制。该字体的字符宽高比本身即接近号牌规范
-  // （数字/字母约 43:90、汉字约 45:90），不再使用普通系统字体的粗黑体强行描粗。
-  // 仍以实际墨迹外框做高度校准，最大宽度为字符槽宽。
   function drawPlateGlyph(ctx, ch, cx, cy, slotW, targetH, scale) {
     var FONT_STACK = '"P7ShowPlateFont","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
     var mctx = getScratchContext();
@@ -150,35 +265,31 @@
     ctx.restore();
   }
 
-  // 新能源汽车号牌专用标识：绿色圆底，左侧彩色 E，右侧白色电插头。
-  // 以标识圆心为原点、毫米为单位绘制；半径为 16mm（GB/参考式样的直径 32mm）。
-  function drawNewEnergyBadge(ctx, cx, cy, radius, scale) {
+  function drawNewEnergyBadge(ctx, cx, cy, radius, scale, theme) {
     var TAU = Math.PI * 2;
     ctx.save();
     ctx.translate(cx * scale, cy * scale);
     ctx.scale(scale, scale);
 
-    // 白色外圈 + 绿底。
     ctx.beginPath(); ctx.arc(0, 0, radius + 0.25, 0, TAU);
     ctx.fillStyle = '#f8fff9'; ctx.fill();
     ctx.save();
     ctx.beginPath(); ctx.arc(0, 0, radius - 0.85, 0, TAU); ctx.clip();
     var bgg = ctx.createLinearGradient(0, -radius, 0, radius);
-    bgg.addColorStop(0, '#24ae65'); bgg.addColorStop(1, '#07914e');
+    bgg.addColorStop(0, theme ? theme.badgeTop : '#24ae65');
+    bgg.addColorStop(1, theme ? theme.badgeBot : '#07914e');
     ctx.fillStyle = bgg; ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
 
-    // 左侧彩色 E（只在左半圆出现；由于圆标被裁切，形成官方样式中的彩色条带）。
     ctx.save();
     ctx.beginPath(); ctx.rect(-radius, -radius, 15.8, radius * 2); ctx.clip();
-    ctx.fillStyle = '#2aa6df'; ctx.fillRect(-radius, -radius, 16, 6.4);      // 蓝
-    ctx.fillStyle = '#e9378b'; ctx.fillRect(-radius, -radius + 6.4, 16, 5.3); // 洋红
+    ctx.fillStyle = '#2aa6df'; ctx.fillRect(-radius, -radius, 16, 6.4);
+    ctx.fillStyle = '#e9378b'; ctx.fillRect(-radius, -radius + 6.4, 16, 5.3);
     ctx.fillStyle = '#f2a11a'; ctx.fillRect(-radius, -radius + 11.7, 16, 2.0);
     ctx.fillStyle = '#fbdc42'; ctx.fillRect(-radius, -radius + 13.7, 16, 1.4);
     ctx.fillStyle = '#f09319'; ctx.fillRect(-radius, -radius + 15.1, 16, 2.2);
     ctx.fillStyle = '#e97d1d'; ctx.fillRect(-radius, -radius + 17.3, 16, 2.7);
     ctx.restore();
 
-    // 白色插头（三个朝左的插脚 + 朝右的插头主体），压在彩色 E 的右侧。
     ctx.beginPath();
     ctx.moveTo(-3.6, -11.5);
     ctx.lineTo(2.6, -11.5);
@@ -204,9 +315,8 @@
     ctx.lineWidth = 1.1; ctx.strokeStyle = '#13271d'; ctx.lineJoin = 'round'; ctx.stroke();
     ctx.restore();
 
-    // 标识外围的深绿色细环。
     ctx.beginPath(); ctx.arc(0, 0, radius - 0.35, 0, TAU);
-    ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(4,94,52,0.72)'; ctx.stroke();
+    ctx.lineWidth = 0.8; ctx.strokeStyle = (theme && theme.ring) ? theme.ring : 'rgba(4,94,52,0.72)'; ctx.stroke();
     ctx.restore();
   }
 
@@ -214,20 +324,21 @@
     if (!canvas) return;
     var ctx = canvas.getContext('2d');
     var S = TEX_SCALE;
+    var theme = getActiveTheme();
     ctx.clearRect(0, 0, TEX_W, TEX_H);
     ctx.save();
     roundRectPath(ctx, 0, 0, TEX_W, TEX_H, 10 * S);
     ctx.clip();
 
-    // 小型新能源号牌：白→浅绿→绿的纵向渐变底。
+    // 纵向渐变底色（白 → 浅主题色 → 主题色 → 深主题色）
     var bg = ctx.createLinearGradient(0, 0, 0, TEX_H);
-    bg.addColorStop(0, '#ffffff');
-    bg.addColorStop(0.45, '#9de3ae');
-    bg.addColorStop(0.76, '#36cd70');
-    bg.addColorStop(1, '#00c550');
+    bg.addColorStop(0, theme.stops[0]);
+    bg.addColorStop(0.45, theme.stops[1]);
+    bg.addColorStop(0.76, theme.stops[2]);
+    bg.addColorStop(1, theme.stops[3]);
     ctx.fillStyle = bg; ctx.fillRect(0, 0, TEX_W, TEX_H);
 
-    // 极淡的横向拉丝与斜向反光，让大屏缩放时仍有号牌反光膜的质感。
+    // 极淡横向拉丝与斜向反光
     ctx.save();
     ctx.globalAlpha = 0.032; ctx.fillStyle = '#ffffff';
     for (var ly = 0; ly < TEX_H; ly += 3) ctx.fillRect(0, ly, TEX_W, 1);
@@ -241,10 +352,9 @@
     ctx.fillStyle = sheen; ctx.fillRect(0, 0, TEX_W, TEX_H);
     ctx.restore();
 
-    // 字符位置：15.5 | 45省 | 9 | 43城市字母 | 49圆标 | 43×6序号（间隔9）| 15.5。
     drawPlateGlyph(ctx, value.charAt(0), 38 * S, 70 * S, 45 * S, 90 * S, S);
     drawPlateGlyph(ctx, value.charAt(1), 91 * S, 70 * S, 43 * S, 90 * S, S);
-    drawNewEnergyBadge(ctx, 137, 70, 16, S);
+    drawNewEnergyBadge(ctx, 137, 70, 16, S, theme);
     for (var i = 0; i < 6; i++) {
       drawPlateGlyph(ctx, value.charAt(2 + i), (183 + 52 * i) * S, 70 * S, 43 * S, 90 * S, S);
     }
@@ -259,7 +369,7 @@
       }
     }
 
-    // 黑色边框（不随文字投影）。
+    // 黑色边框
     ctx.save();
     ctx.shadowColor = 'transparent';
     ctx.strokeStyle = '#151b17';
@@ -267,6 +377,13 @@
     roundRectPath(ctx, 2.95 * S, 2.95 * S, (480 - 5.9) * S, (140 - 5.9) * S, 7.05 * S);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function redrawPlate() {
+    if (!textureCanvas) return;
+    renderPlateCanvas(textureCanvas, state.value);
+    if (texture) texture.needsUpdate = true;
+    refreshPreview();
   }
 
   function loadStored() {
@@ -302,9 +419,11 @@
     var pctx = previewCanvas.getContext('2d');
     pctx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
     pctx.drawImage(textureCanvas, 0, 0, previewCanvas.width, previewCanvas.height);
+    applyEffectiveBrightness();
   }
 
   function setUiMessage(text, cls) {
+    if (typeof document === 'undefined') return;
     var el = document.getElementById('carPlateMsg');
     if (!el) return;
     el.textContent = text || '';
@@ -312,7 +431,8 @@
   }
 
   function describe(v) {
-    return '已应用 · ' + v.value + ' · 小型新能源（' + v.kindText + '）';
+    var th = getActiveTheme();
+    return '已应用 · ' + v.value + ' · ' + th.label + '（' + v.kindText + '）';
   }
 
   function applyValue(value, persist) {
@@ -323,11 +443,112 @@
     }
     state.value = v.value;
     state.kind = v.kind;
-    renderPlateCanvas(textureCanvas, state.value);
-    if (texture) texture.needsUpdate = true;
+    redrawPlate();
     if (persist) saveStored(state.value);
-    refreshPreview();
     setUiMessage(describe(v), 'ok');
+    return v;
+  }
+
+  function syncStyleUi() {
+    if (typeof document === 'undefined') return;
+    var row = document.getElementById('carPlateColorRow');
+    if (row) {
+      var btns = row.querySelectorAll('.plateColorDot');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('on', btns[i].getAttribute('data-theme') === styleState.theme);
+      }
+    }
+    var customWrap = document.getElementById('carPlateColorCustomWrap');
+    if (customWrap) customWrap.classList.toggle('on', styleState.theme === 'custom');
+    var picker = document.getElementById('carPlateColorPicker');
+    if (picker) picker.value = styleState.customColor;
+
+    var autoBtn = document.getElementById('carPlateBrightAutoBtn');
+    var manBtn = document.getElementById('carPlateBrightManualBtn');
+    if (autoBtn) autoBtn.classList.toggle('on', styleState.brightMode === 'auto');
+    if (manBtn) manBtn.classList.toggle('on', styleState.brightMode === 'manual');
+
+    var rng = document.getElementById('carPlateBrightRange');
+    var valEl = document.getElementById('carPlateBrightVal');
+    var eff = effectiveBrightness();
+    if (rng) {
+      rng.value = (styleState.brightMode === 'manual' ? styleState.manualBright : eff).toFixed(2);
+      rng.style.opacity = styleState.brightMode === 'manual' ? '1' : '0.62';
+    }
+    if (valEl) {
+      valEl.textContent = styleState.brightMode === 'manual'
+        ? styleState.manualBright.toFixed(2)
+        : ('自动 ' + eff.toFixed(2));
+    }
+  }
+
+  function setTheme(key, persist) {
+    var ok = (key === 'custom');
+    if (!ok) {
+      for (var i = 0; i < PLATE_THEMES.length; i++) {
+        if (PLATE_THEMES[i].key === key) { ok = true; break; }
+      }
+    }
+    styleState.theme = ok ? key : 'green';
+    if (persist !== false) saveStyleStored();
+    redrawPlate();
+    syncStyleUi();
+    setUiMessage(describe(validate(state.value)), 'ok');
+    return styleState.theme;
+  }
+
+  function setCustomColor(hex, persist) {
+    var h = validHex(hex);
+    if (!h) return styleState.customColor;
+    styleState.customColor = h;
+    styleState.theme = 'custom';
+    if (persist !== false) saveStyleStored();
+    redrawPlate();
+    syncStyleUi();
+    setUiMessage(describe(validate(state.value)), 'ok');
+    return styleState.customColor;
+  }
+
+  function setBrightnessMode(mode, persist) {
+    styleState.brightMode = (mode === 'manual') ? 'manual' : 'auto';
+    if (persist !== false) saveStyleStored();
+    applyEffectiveBrightness();
+    syncStyleUi();
+    return styleState.brightMode;
+  }
+
+  function setManualBrightness(v, persist) {
+    styleState.manualBright = clampNum(v, 0.15, 1.30, 1.0);
+    styleState.brightMode = 'manual';
+    if (persist !== false) saveStyleStored();
+    applyEffectiveBrightness();
+    syncStyleUi();
+    return styleState.manualBright;
+  }
+
+  function setAutoBrightness(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return;
+    autoBrightness = clampNum(n, 0.15, 1.35, 1.0);
+    if (styleState.brightMode === 'auto') {
+      applyEffectiveBrightness();
+      if (uiBound) syncStyleUi();
+    }
+  }
+
+  function resetAll() {
+    styleState.theme = 'green';
+    styleState.customColor = '#00c550';
+    styleState.brightMode = 'auto';
+    styleState.manualBright = 1.0;
+    saveStyleStored();
+    if (typeof document !== 'undefined') {
+      var input = document.getElementById('carPlateInput');
+      if (input) input.value = DEFAULT_PLATE;
+    }
+    var v = applyValue(DEFAULT_PLATE, true);
+    applyEffectiveBrightness();
+    syncStyleUi();
     return v;
   }
 
@@ -350,7 +571,6 @@
         else setUiMessage('输入有误：' + v.message, 'err');
       });
       input.addEventListener('blur', function () {
-        // 合法输入（含带「·」的粘贴内容）失焦后统一显示为无分隔符的8位号码。
         var v = validate(input.value);
         if (v.ok) {
           input.value = v.value;
@@ -361,7 +581,7 @@
         if (ev && (ev.key === 'Enter' || ev.key === 'NumpadEnter')) {
           if (ev.preventDefault) ev.preventDefault();
           var v = validate(input.value);
-          if (v.ok) { applyValue(v.value, true); input.value = v.value; try { input.blur(); } catch (e) { } }
+          if (v.ok) { applyValue(input.value, true); input.value = v.value; try { input.blur(); } catch (e) { } }
           else setUiMessage('输入有误：' + v.message, 'err');
         }
       });
@@ -369,17 +589,80 @@
     if (reset) {
       reset.addEventListener('click', function (ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
-        if (input) input.value = DEFAULT_PLATE;
-        applyValue(DEFAULT_PLATE, true);
+        resetAll();
       });
     }
+
+    // 多色预设按钮
+    var colorRow = document.getElementById('carPlateColorRow');
+    if (colorRow) {
+      var existing = colorRow.querySelectorAll('.plateColorDot');
+      for (var ei = 0; ei < existing.length; ei++) {
+        if (existing[ei].parentNode) existing[ei].parentNode.removeChild(existing[ei]);
+      }
+      var customWrap = document.getElementById('carPlateColorCustomWrap');
+      for (var i = 0; i < PLATE_THEMES.length; i++) {
+        (function (t) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'plateColorDot';
+          b.setAttribute('data-theme', t.key);
+          b.title = t.label;
+          var sw = document.createElement('i');
+          sw.style.background = 'linear-gradient(180deg, #ffffff 0%, ' + t.stops[1] + ' 48%, ' + t.stops[3] + ' 100%)';
+          var lb = document.createElement('span');
+          lb.textContent = t.label;
+          b.appendChild(sw);
+          b.appendChild(lb);
+          b.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            setTheme(t.key, true);
+          });
+          if (customWrap && customWrap.parentNode === colorRow) colorRow.insertBefore(b, customWrap);
+          else colorRow.appendChild(b);
+        })(PLATE_THEMES[i]);
+      }
+    }
+    var picker = document.getElementById('carPlateColorPicker');
+    if (picker) {
+      picker.addEventListener('input', function () {
+        setCustomColor(picker.value, true);
+      });
+    }
+
+    // 亮度模式（自动 / 手动）与滑条
+    var autoBtn = document.getElementById('carPlateBrightAutoBtn');
+    var manBtn = document.getElementById('carPlateBrightManualBtn');
+    var brightRange = document.getElementById('carPlateBrightRange');
+    if (autoBtn) {
+      autoBtn.addEventListener('click', function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        setBrightnessMode('auto', true);
+      });
+    }
+    if (manBtn) {
+      manBtn.addEventListener('click', function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        if (styleState.brightMode !== 'manual') {
+          styleState.manualBright = clampNum(autoBrightness, 0.15, 1.30, 1.0);
+        }
+        setBrightnessMode('manual', true);
+      });
+    }
+    if (brightRange) {
+      brightRange.addEventListener('input', function () {
+        setManualBrightness(brightRange.value, true);
+      });
+    }
+
+    syncStyleUi();
     setUiMessage(describe(validate(state.value)), 'ok');
   }
 
   function makeCurvedPlateGeometry(front, bend) {
     var T = root.THREE;
     var geo = new T.PlaneGeometry(PLATE_W, PLATE_H, 24, 2);
-    if (front) geo.rotateY(Math.PI); // 朝车头（模型本地 -Z）不镜像文字
+    if (front) geo.rotateY(Math.PI);
     var pos = geo.attributes.position;
     var half = PLATE_W / 2;
     for (var i = 0; i < pos.count; i++) {
@@ -400,7 +683,6 @@
     if (!T) return false;
     ensureTexture();
     if (!texture) return false;
-    // 偶发重复进入时先清理旧挂件，避免同车叠两层。
     if (frontMesh && frontMesh.parent) frontMesh.parent.remove(frontMesh);
     if (rearMesh && rearMesh.parent) rearMesh.parent.remove(rearMesh);
     var mat = new T.MeshBasicMaterial({
@@ -415,7 +697,7 @@
     mat.polygonOffset = true;
     mat.polygonOffsetFactor = -2;
     mat.polygonOffsetUnits = -2;
-    mat.color.setScalar(plateBrightness);
+    mat.color.setScalar(effectiveBrightness());
     plateMat = mat;
     var fgeo = makeCurvedPlateGeometry(true, FRONT_BEND);
     var rgeo = makeCurvedPlateGeometry(false, REAR_BEND);
@@ -430,7 +712,6 @@
     rearMesh.rotation.x = REAR_TILT_X;
     rearMesh.frustumCulled = false;
     rearMesh.userData.p7showCarPlate = 'rear';
-    // 挂在 gltf.scene 根节点；与车体同矩阵，随车、倒影和 SR 3D 层同步。
     model.add(frontMesh);
     model.add(rearMesh);
     modelRef = model;
@@ -438,6 +719,7 @@
   }
 
   function initCanvas() {
+    loadStyleStored();
     textureCanvas = document.createElement('canvas');
     textureCanvas.width = TEX_W;
     textureCanvas.height = TEX_H;
@@ -448,10 +730,7 @@
   }
 
   function refreshAfterPlateFont() {
-    if (!textureCanvas) return;
-    renderPlateCanvas(textureCanvas, state.value);
-    if (texture) texture.needsUpdate = true;
-    refreshPreview();
+    redrawPlate();
   }
 
   function loadPlateFont() {
@@ -469,12 +748,24 @@
   }
 
   var api = {
-    version: '1.0.0',
+    version: '1.1.0',
     DEFAULT_PLATE: DEFAULT_PLATE,
+    THEMES: PLATE_THEMES,
     storageKey: STORAGE_KEY,
+    styleStorageKey: STYLE_STORAGE_KEY,
     normalize: normalize,
     validate: validate,
     get: function () { return state.value; },
+    getStyle: function () {
+      return {
+        theme: styleState.theme,
+        customColor: styleState.customColor,
+        brightMode: styleState.brightMode,
+        manualBright: styleState.manualBright,
+        autoBright: autoBrightness,
+        effectiveBright: effectiveBrightness()
+      };
+    },
     set: function (value) {
       var v = applyValue(value, true);
       if (v.ok && typeof document !== 'undefined') {
@@ -483,13 +774,14 @@
       }
       return v;
     },
-    attach: attach,
-    setBrightness: function (v) {
-      var n = Number(v);
-      if (!isFinite(n)) return;
-      plateBrightness = Math.max(0.05, Math.min(1.5, n));
-      if (plateMat && plateMat.color) plateMat.color.setScalar(plateBrightness);
-    }
+    setTheme: function (key) { return setTheme(key, true); },
+    setCustomColor: function (hex) { return setCustomColor(hex, true); },
+    setBrightnessMode: function (mode) { return setBrightnessMode(mode, true); },
+    setManualBrightness: function (v) { return setManualBrightness(v, true); },
+    setAutoBrightness: setAutoBrightness,
+    setBrightness: setAutoBrightness,
+    resetAll: resetAll,
+    attach: attach
   };
   root.__P7CarPlate = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

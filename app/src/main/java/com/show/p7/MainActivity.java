@@ -9,6 +9,7 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -235,6 +236,11 @@ public class MainActivity extends Activity {
                 /* 读取异常返回 0 */
             }
             return 0;
+        }
+        /** 获取车机系统是否处于黑夜模式（uiMode == UI_MODE_NIGHT_YES），供前端「场景随车机」初始化读取。 */
+        @JavascriptInterface
+        public boolean isSystemNightMode() {
+            return MainActivity.this.isSystemNightMode(null);
         }
     }
 
@@ -811,6 +817,7 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new AndroidAudioBridge(), "AndroidAudioBridge");
         // v1.40：内置 ADB 车辆数据客户端与 JS 桥（连接/断开/快照/关闭应用）
         adbClient = new AdbClient(this, webView);
+        // 主通道改为 shell UID 常驻事件代理（carprobe.jar），避免 App UID 触发 CarPermissionManager 拒绝。
         // ===== v2.3.0beta12：恢复常驻取数三件（carprobe 17666 / 导航推流 17667 / 车辆推流 17668）=====
         // 常驻通道为车辆数据主数据源（NavStreamServer 收 p7car.sh 推来的 dumpsys 帧 → AdbClient.feedCarDump，
         // 同时 CarProbeClient 收 carprobe.jar 的 1Hz 属性帧做兜底）；AdbClient 内保留 dumpsys 轮询，
@@ -927,6 +934,8 @@ public class MainActivity extends Activity {
                 }
                 // 页面加载完成后尝试启动麦克风采集（需 RECORD_AUDIO 已授权）
                 startMicCaptureIfPermitted();
+                // 同步当前车机日夜模式给前端「场景随车机」
+                pushCarNightModeToJs(isSystemNightMode(null));
             }
         });
         webView.setWebChromeClient(new WebChromeClient() {
@@ -1135,6 +1144,38 @@ public class MainActivity extends Activity {
         if (hasFocus) {
             applyImmersiveMode();
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyImmersiveMode();
+        pushCarNightModeToJs(isSystemNightMode(newConfig));
+    }
+
+    private boolean isSystemNightMode(Configuration cfg) {
+        try {
+            Configuration c = (cfg != null) ? cfg : getResources().getConfiguration();
+            return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private void pushCarNightModeToJs(final boolean night) {
+        final WebView wv = webView;
+        if (wv == null || activityDestroyed) return;
+        final String js = "window.__carNightMode=" + night
+                + ";if(typeof window.__onCarNightModeChanged==='function')window.__onCarNightModeChanged(" + night + ");";
+        wv.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    wv.evaluateJavascript(js, null);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
     }
 
     @Override
@@ -2213,6 +2254,8 @@ public class MainActivity extends Activity {
         startMicCaptureIfPermitted();
         // 恢复车机歌词轮询
         startLyricPolling();
+        // 同步车机系统日夜模式
+        pushCarNightModeToJs(isSystemNightMode(null));
     }
 
     @Override
@@ -2486,6 +2529,7 @@ public class MainActivity extends Activity {
         carProbeDeployer = null;
         carProbeClient = null;
         navStreamServer = null;
+        CarEventBridge.stop();
         if (adbClient != null) adbClient.disconnect(); // v1.40：断开 ADB 连接
         if (webView != null) {
             webView.loadUrl("about:blank");
@@ -2575,7 +2619,9 @@ public class MainActivity extends Activity {
                 while (!activityDestroyed && !Thread.currentThread().isInterrupted()) {
                     try {
                         if (adbClient != null && adbClient.isConnected()) {
-                            boolean fresh = carProbeClient != null && carProbeClient.isFresh();
+                            boolean fresh = carProbeClient != null
+                                    && carProbeClient.isFresh()
+                                    && carProbeClient.isVersionMatch(CarProbeDeployer.AGENT_VER);
                             if (fresh) {
                                 fails = 0;
                                 nextTryAt = 0L;

@@ -26,7 +26,7 @@ public final class CarProbeClient {
     public static final int DEFAULT_PORT = 17666;
 
     /** 超过该时长没有新帧即视为代理断流，回落到 dumpsys 通道。 */
-    private static final long STALE_MS = 3000L;
+    private static final long STALE_MS = 5000L;
     private static final int CONNECT_TIMEOUT_MS = 1500;
     private static final long RETRY_MS = 1000L;
 
@@ -42,6 +42,19 @@ public final class CarProbeClient {
     private volatile long lastAgeMs = -1L;
     private volatile long lastPeriodMs = -1L;
     private volatile String lastError = "idle";
+    // Shell-side event-driven agent metadata (protocol v2.3.1-horizon-alpha1+)
+    private volatile String agentVer = "";
+    private volatile String agentMode = "";
+    private volatile String lastTrigger = "";
+    private volatile String lastEvKey = "";
+    private volatile int evSub = 0;
+    private volatile long evCnt = 0L;
+    private volatile long evTx = 0L;
+    private volatile long evAt = 0L;
+    private volatile String evName = "";
+    private volatile String evList = "";
+    private volatile String evErr = "";
+    private volatile int discoveredCount = 0;
     // v2.2.8-beta2：代理口径对照值（不参与快照，仅供参数页诊断比对车速/档位/转向语义）
     private volatile Integer probeGear;
     private volatile Float probeSpeed, probeTurnL, probeTurnR;
@@ -83,6 +96,22 @@ public final class CarProbeClient {
     public int reconnects() { return reconnects; }
     public long ageMs() { return lastAgeMs; }
     public String lastError() { return lastError == null ? "" : lastError; }
+    public String agentVer() { return agentVer == null ? "" : agentVer; }
+    public String agentMode() { return agentMode == null ? "" : agentMode; }
+    public String lastTrigger() { return lastTrigger == null ? "" : lastTrigger; }
+    public String lastEvKey() { return lastEvKey == null ? "" : lastEvKey; }
+    public int evSub() { return evSub; }
+    public long evCnt() { return evCnt; }
+    public long evTx() { return evTx; }
+    public long evAt() { return evAt; }
+    public String evName() { return evName == null ? "" : evName; }
+    public String evList() { return evList == null ? "" : evList; }
+    public String evErr() { return evErr == null ? "" : evErr; }
+    public int discoveredCount() { return discoveredCount; }
+    public boolean isVersionMatch(String want) {
+        if (want == null || want.length() == 0) return true;
+        return want.equals(agentVer);
+    }
 
     public void setPort(int value) {
         if (value <= 0 || value == port) return;
@@ -145,25 +174,96 @@ public final class CarProbeClient {
         frames++;
         Object sampleAge = root.opt("sample_age_ms");
         if (sampleAge instanceof Number) lastAgeMs = ((Number) sampleAge).longValue();
+        agentVer = root.optString("agent_ver", "");
+        agentMode = root.optString("mode", "");
+        lastTrigger = root.optString("trigger", "");
+        lastEvKey = root.optString("ev_key", "");
+        evSub = root.optInt("ev_sub", 0);
+        evCnt = root.optLong("ev_cnt", 0L);
+        evTx = root.optLong("ev_tx", 0L);
+        evAt = root.optLong("ev_at", 0L);
+        evName = root.optString("ev_name", "");
+        evList = root.optString("ev_list", "");
+        evErr = root.optString("ev_err", "");
+        discoveredCount = root.optInt("discovered", 0);
         fresh = true;
 
         AdbClient.Snapshot s = new AdbClient.Snapshot();
         s.ts = now;
         s.gear = asInt(props, "gear");
         s.soc = asInt(props, "soc");
+        s.rangeCur = asInt(props, "range_cur");
         s.rangeCltc = asFloat(props, "range_cltc");
+        s.rangeCltcF = s.rangeCltc;
         s.rangeWltp = asFloat(props, "range_wltp");
+        s.rangeNedc = asFloat(props, "range_nedc");
+        s.rangeNew = asInt(props, "range_new");
         s.chargeStatus = asInt(props, "chg_st");
         s.chargeGun = asInt(props, "chg_gun");
+        s.chargeGunLid = asInt(props, "chg_gun_lid");
+        s.bmsChrgSt = asInt(props, "bms_chg_st");
+        s.bmsChargeMode = asInt(props, "bms_chg_mode");
+        s.chgBattCap = asFloat(props, "chg_batt_cap");
+        s.chgCompleteTime = asInt(props, "chg_time");
+        s.ebsSoc = asInt(props, "ebs_soc");
+        s.deadBatteryFlag = asInt(props, "dead_batt");
+        s.batVoltLow = asInt(props, "batt_low");
         s.accPedal = asInt(props, "acc_pedal");
         s.brkPedal = asInt(props, "brk_pedal");
+        s.brakeSig = asInt(props, "brake_sig");
         s.trunk = asInt(props, "trunk");
         s.bonnet = asInt(props, "bonnet");
         s.doorsArr = asIntArray(props, "door");
+        s.winPosArr = asIntArray(props, "win_pos");
+        s.centralLock = asInt(props, "central_lock");
+        s.doorUnlockReq = asInt(props, "door_unlock");
+        s.powerMode = asInt(props, "power_mode");
+        s.carStationary = asInt(props, "stationary");
+        s.pgearVd = asInt(props, "pgear_vd");
         s.rawCarSpeed = asFloat(props, "speed");
         s.lturn = asFloat(props, "turn_left");
         s.rturn = asFloat(props, "turn_right");
-        // v2.2.8-beta2：代理侧车速/档位/转向口径留档，便于与 dumpsys 真值比对后再决定是否接管
+        s.hazard = pickHazard(props);
+        s.lowBeam = asFloat(props, "low_beam");
+        s.frontLightGroup = asFloat(props, "front_light");
+        s.fog = asFloat(props, "fog");
+        s.consp100m = asFloat(props, "consp_100m");
+        s.conspAvg = asFloat(props, "energy_avg");
+        s.obcVolt = asFloat(props, "obc_volt");
+        s.obcCur = asFloat(props, "obc_cur");
+        s.dccsCurr = asFloat(props, "dccs_curr");
+        s.dccsSumu = asFloat(props, "dccs_sumu");
+        s.innerTemp = asFloat(props, "cabin_temp");
+        s.outTemp = asFloat(props, "outside_temp");
+        s.tpmsTemp = asIntArray(props, "tpms_temp");
+        s.tpmsWarnAll = asIntArray(props, "tpms_warn");
+        s.tpmsSysFault = asInt(props, "tpms_sys_fault");
+        s.tpmsAbnormal = asInt(props, "tpms_abnormal");
+        s.tpmsSensorReset = asInt(props, "tpms_sensor_reset");
+        s.tpmsKpa = asFloatArray(props, new String[] { "tpms_fl", "tpms_fr", "tpms_rl", "tpms_rr" });
+
+        Integer turnSignalMask = asInt(props, "turn_signal");
+        Float v12 = asFloat(props, "v12");
+        Float i12 = asFloat(props, "i12");
+        Integer bsdL = asInt(props, "bsd_l");
+        Integer bsdR = asInt(props, "bsd_r");
+
+        // Feed ADAS / E-version NGP straight into LccSource
+        String adasSrc = "agent-" + (lastTrigger.length() > 0 ? lastTrigger : "verify");
+        feedAdas(props, "scu_xp", "SCU_XPILOT_ST", adasSrc);
+        feedAdas(props, "scu_acc", "SCU_ACC_ST", adasSrc);
+        feedAdas(props, "scu_ngp", "SCU_NGP_ST", adasSrc);
+        feedAdas(props, "scu_xngp", "SCU_XNGP_ST", adasSrc);
+        feedAdas(props, "scu_hngp", "SCU_HNGP_ST", adasSrc);
+        feedAdas(props, "scu_cngp", "SCU_CNGP_ST", adasSrc);
+        feedAdas(props, "scu_ngp_state", "SCU_NGP_STATE", adasSrc);
+        feedAdas(props, "cdu_ngp", "CDU_NGP_ST", adasSrc);
+        feedAdas(props, "xpilot_ngp", "XPILOT_NGP", adasSrc);
+        feedAdas(props, "ngp_status", "NGP_STATUS", adasSrc);
+        feedAdas(props, "scu_lcc_sw", "SCU_LCC_SW", adasSrc);
+        feedAdas(props, "scu_pilot", "SCU_PILOT_ST", adasSrc);
+
+        // v2.2.8-beta2：代理侧车速/档位/转向口径留档
         probeGear = s.gear;
         probeSpeed = s.rawCarSpeed;
         probeTurnL = s.lturn;
@@ -173,15 +273,33 @@ public final class CarProbeClient {
         probeAccPedal = s.accPedal;
         probeBrkPedal = s.brkPedal;
         probeDoors = s.doorsArr == null ? null : java.util.Arrays.toString(s.doorsArr);
-        s.conspAvg = asFloat(props, "energy_avg");
-        s.innerTemp = asFloat(props, "cabin_temp");
-        s.outTemp = asFloat(props, "outside_temp");
-        s.tpmsTemp = asIntArray(props, "tpms_temp");
-        s.tpmsKpa = asFloatArray(props, new String[] { "tpms_fl", "tpms_fr", "tpms_rl", "tpms_rr" });
         probeTpms = s.tpmsKpa == null ? null : java.util.Arrays.toString(s.tpmsKpa);
 
-        pushSnapshot(s, now);
+        adb.onCarProbeFrame(s, turnSignalMask, v12, i12, bsdL, bsdR,
+                lastTrigger, lastEvKey, now, seq, port, lastAgeMs);
         adb.pushJs("window.__probeDiag=" + diagJson() + ";");
+    }
+
+    private static void feedAdas(JSONObject props, String agentKey, String rawName, String src) {
+        Integer v = asInt(props, agentKey);
+        if (v != null) {
+            LccSource.feedValue(rawName, v.intValue(), src);
+        }
+    }
+
+    private static Float pickHazard(JSONObject props) {
+        Float best = null;
+        java.util.Iterator<String> it = props.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            if ("hazard".equals(k) || k.startsWith("hazard_")) {
+                Float v = asFloat(props, k);
+                if (v == null) continue;
+                if (v.floatValue() > 0f) return v;
+                if (best == null) best = v;
+            }
+        }
+        return best;
     }
 
     /** dumpsys 快照新鲜度阈值（ms）：小于该值即认为 dumpsys 正常供数，代理一律不做字段覆盖。 */
@@ -314,6 +432,17 @@ public final class CarProbeClient {
                 .append(",\"probePeriodMs\":").append(lastPeriodMs)
                 .append(",\"probeTs\":").append(System.currentTimeMillis())
                 .append(",\"probeStaleMs\":").append(STALE_MS)
+                .append(",\"agentVer\":\"").append(escape(agentVer)).append('"')
+                .append(",\"agentMode\":\"").append(escape(agentMode)).append('"')
+                .append(",\"probeTrigger\":\"").append(escape(lastTrigger)).append('"')
+                .append(",\"evKey\":\"").append(escape(lastEvKey)).append('"')
+                .append(",\"evSub\":").append(evSub)
+                .append(",\"evCnt\":").append(evCnt)
+                .append(",\"evTx\":").append(evTx)
+                .append(",\"evAt\":").append(evAt)
+                .append(",\"evName\":\"").append(escape(evName)).append('"')
+                .append(",\"evErr\":\"").append(escape(evErr)).append('"')
+                .append(",\"discovered\":").append(discoveredCount)
                 .append(",\"probeGear\":").append(probeGear == null ? "null" : probeGear.toString())
                 .append(",\"probeSpeed\":").append(probeSpeed == null ? "null" : probeSpeed.toString())
                 .append(",\"probeTurnL\":").append(probeTurnL == null ? "null" : probeTurnL.toString())

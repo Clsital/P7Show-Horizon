@@ -8,11 +8,11 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| **上游基线** | `Hades-Heyds/P7Show` `v2.3.1`（`bc72f0f`），100% 保留原生 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制与外观定制能力 |
+| **上游基线** | `Hades-Heyds/P7Show` `v2.3.1`（`bc72f0f`），并跟进 `v2.4.0` 事件触发架构；100% 保留原生 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制与外观定制能力 |
 | **主仓库** | `https://github.com/Clsital/P7Show-Horizon.git`（`main` 分支） |
-| **包名与版本** | 包名沿用 `com.xpeng.p7show`，桌面名称 `P7 SHOW`，`versionName "2.3.1-horizon"`，`versionCode 451` |
-| **最新发行版** | `v2.3.1-horizon.2`（`P7Show-Horizon-2.3.1.apk`，`81,998,315` 字节） |
-| **APK SHA-256** | `9290495BDB48FD9738AEA6687A06BE71A87EE5AD2CC3E1D84FC32B026864536F` |
+| **包名与版本** | 包名沿用 `com.xpeng.p7show`，桌面名称 `P7 SHOW`，`versionName "2.4.0"`，`versionCode 454` |
+| **最新发行版** | `v2.4.0`（`P7Show-Horizon-2.4.0.apk`，`82,036,239` 字节） |
+| **APK SHA-256** | `8A6A739A973F3282839A8FEF98D2FAE313A2F906033FF45900AA350D8E931AED` |
 | **签名证书 SHA-256** | `7cbf9164ee3b8c6325d189a319e822a9ab81de3a61fb9501af9e26ed73b0f55a`（v2/v3 签名，与 `MainActivity.java` 内 `OFFICIAL_SIGN_SHA256` 完全一致） |
 | **适配屏幕比例** | 1/3 分屏（`800 × 990`）、2/3 分屏（`1440 × 990`）、全屏（`2400 × 1200`） |
 | **兼容性红线** | 车机老版本 WebView（Chromium ~83–98）：`index.html` 保持 **ES5** 语法、避免 CSS `inset` 简写、避免未判空的 `roundRect` / `ctx.filter`；Three.js `r148`（`THREE.sRGBEncoding`） |
@@ -174,11 +174,40 @@
 | `7c37bdf` | 2026-12-29 | 丹拿红内饰门板修色、R 档视角与 `P↔R↔D` / 360 环视返回补播过渡、频谱开关记忆 |
 | `927b6e7` | 2026-12-29 | 将 Gradle 根工程重命名为 `P7Show-Horizon` 并移除中文路径覆盖配置 |
 | `fe9f72d` | 2026-12-30 | 修复重启音乐状态卡住、播放器左置避让原车 UI、LCC 徽标放大对齐电量区、充电自动挂起并恢复 SR/地图、三屏导航卡宽与 `1/3 屏` 字号精调及全屏截边修复、全屏 D 档镜头拉远对齐 `2/3 屏`、`P7-Debug.html` 导航模拟、更新 `README.md` 并新增本文档 |
-| *本轮提交* | 2026-12-30 | 代码全面审查 10 项修复：修复 `getLatestMediaJson()` 非法 JSON、解耦 `pollLyricData()` 与歌词开关、充电隐藏 `#navCard`、Manifest `<queries>` 补 `com.xiaopeng.musicradio`、MediaSession→XuiService Binder 存活检查与重置、大灯异步探测防阻塞与重试上限、多材质数组安全写回、`onDestroy()` 完整资源回收、6 处 `inset: 0` 兼容替换、`posTracker` 清理/几何体释放/车牌亮度节流/`preview-server.cjs` 路径校验/清理 `app/build.gradle` 乱码注释 |
+| `531a343` | 2026-12-30 | 代码全面审查 10 项修复（JSON 回放、歌词/卡片解耦、充电隐藏 `#navCard`、Manifest `<queries>`、MediaSession 回落、大灯异步探测、多材质安全写回、资源回收、`inset` 兼容替换等） |
+| *本轮提交* | 2026-12-30 | **正式版 `v2.4.0`**：新增开源 Shell 端事件触发代理（`caragent/`）、行车车门兜底、SR/地图开关持久化与重启恢复、场景随车机日夜/漆面金属度粗糙度拉条/车牌多色与手动亮度、E 版 NGP 判定与事件通道诊断、前/后光剑切分及前灯组 `0/1/2/3` 精确规则（含前杠近光灯组归位）、转向灯 `520ms` 均匀节奏、充电三态与充电完成汇总（拔枪退出）、全屏默认视角与 `fov 28°`、调试台新增 FOV/灯组/充电模拟 |
 
 ---
 
-## 4. 核心改动文件清单
+## 4. `v2.4.0` 更新明细（2026-12-30）
+
+1. **Shell 端事件触发车辆数据代理（对齐上游 `v2.4.0`）**
+   - 新增开源目录 `caragent/`（`Json.java`、`PropSpec.java`、`AndroidCarClient.java`、`Probe.java`、`build-dex.ps1`），编译产出 `app/src/main/assets/carprobe/carprobe.jar`（`22,917` 字节，版本 `2.4.0-horizon`）。
+   - 以 `shell` UID 连接 `car_service` → `ICarProperty` 注册原生 `ICarPropertyEventListener`，彻底解决 App UID 被 `CarPermissionManager` 拦截（`PERMISSION_DENIED_APPID_NULL`）的问题。
+   - **双引擎 + 周期校验**：原生事件立即推帧（`trigger=event`）+ `120ms` 快速变化检测（`trigger=diff`）+ `2000ms` 全量校验心跳（`trigger=verify`）；`AdbClient` 代理在线时降为 `15s` 对账、断流 `1s` 内自动恢复轮询。
+   - `p7carprobe.sh`（纯 LF）与 `CarProbeDeployer.java` 增加 `# VER=` 版本校验、jar 字节大小比对与启动前旧/冲突代理进程清理；实车验证订阅 `61` 项、动态发现 `29` 项。
+   - `LccSource.java` 与 `scanDumpPropertyIds()` 补 `sh -c` 包裹，兼容不解析管道/引号的车机 `adbd`；新增 E 版 NGP 多属性识别与 15s 新鲜度/D 档门控；停用启动期 App 端 `CarEventBridge.start()` 消除权限报错刷屏。
+   - 参数页「取数通道」「智驾状态（LCC / ACC / NGP）」「灯光状态 → 事件通道」完整展示运行模式、版本、订阅数、事件数、回调数、发现项数与错误信息。
+2. **行车安全、持久化与个性化扩展**
+   - **行车车门兜底**：D 档车速 `> 10 km/h` 自动闭合四门并拦截开门（不影响前盖与后备箱）。
+   - **SR / 地图开关持久化与重启恢复**：记忆用户意图并在重启后按 `4200ms` 错峰自动拉起（防 30510 撞车），充电挂起/恢复与用户意图隔离，新增地图卡顿自愈。
+   - **前端个性化**：新增「场景随车机」日夜模式开关（与随时间同步互斥）、车身漆面金属度/粗糙度实时滑条、新能源车牌 6 色预设/自定义颜色与手动亮度调节（`carplate.js`、`horizon.js`、`index.html`）。
+3. **小鹏 P7 实车灯组精确控制与转向灯节奏**
+   - 运行时通过 `splitFrontBodySaberMesh()` 按 `|x| = 0.453` 将 `LGT_FRONT_STRIP__tlightd_bodyshell` 切分为 `frontLeft` / `frontCenter` / `frontRight`，独立拆出 `rearStrip` 与 `reverse`（仅倒车亮）。
+   - 将前杠两侧灯组（`LGT_FRONT_STRIP__tlightd_bumper_f` 与 `bumper_f_mesh` 内的 `P7 | t_light_d`）并入近光灯控制（`low` / `lowPodMisc`）；关闭前光剑/近光时压暗漫反射至 `0x161a20` 并归零自发光，消除常亮残光。
+   - 前灯组逻辑：`0`（及默认未知态）关闭所有灯含前后光剑、`1` 仅前/后光剑、`2` 前/后光剑+近光、`3` 自动大灯（近光关仅光剑，近光开光剑+近光）；打转向灯/双闪时熄灭对应侧前光剑并隐藏 `indicator_lf/_rf` 覆层让位给琥珀灯，中间光剑保持亮着。
+   - **转向灯节奏修复**：`TURN_BLINK_MS` 从 `420ms` 调慢至 `520ms`；修复 `turnPulseTracker` 单次边沿或左右切换误进 `directMode` 导致首拍黄灯过长的问题，每次新激活或换侧均重置定时器相位，保证首拍与后续闪烁时长完全一致。
+4. **充电场景三态与充电完成汇总**
+   - **触发**：`chargeGun !== 0` 且（`chargeStatus !== 0` 或有电流/功率）即可触发充电场景，暂无电流/功率时显示「已连接充电枪 / 等待充电供电」。
+   - **充电完成**：有过电流/功率后归零且仍插枪时保持充电画面，左上角显示「**充电完成**」+ 当前续航 + **本次补充（km）** + **充入电量（kWh）** + **耗时** + **拔枪后退出**。
+   - **退出**：直到充电枪未连接（`chargeGun === 0`）或切出 P 档时才退出充电场景。
+5. **全屏默认视角与广角优化 + 调试台增强**
+   - 新增分屏独立 FOV 控制（`SCREEN_FOV = { '13': 50, '7': 50, 'full': 28 }`），并将全屏默认视角精调为 `yaw 42.0° / pitch 5.0° / width 0.695 / offX -0.080 / offY 0.005 / fov 28°`，消除广角畸变冲脸感。
+   - `P7-Debug.html` 新增 `镜头广角 fov`、`前灯组 0/1/2/3`、`近光信号`、`拔枪/插枪无功率/充电中/充电完成`、`车机白天/黑夜`、`转向/双闪` 与 `智驾模式` 模拟控制。
+
+---
+
+## 5. 核心改动文件清单
 
 | 文件路径 | 主要职责 |
 | :--- | :--- |

@@ -1,15 +1,22 @@
 # P7 SHOW · 暮光版（P7Show-Horizon）
 
-基于开源项目 [**P7Show v2.3.1**](https://github.com/Hades-Heyds/P7Show/releases/tag/v2.3.1) 深度定制的极简风格 3D 车机桌面，面向 **小鹏 P7（8295P）**。
+基于开源项目 [**P7Show**](https://github.com/Hades-Heyds/P7Show)（同步跟进 [**v2.4.0**](https://github.com/Hades-Heyds/P7Show/releases/tag/v2.4.0) 事件触发架构）深度定制的极简风格 3D 车机桌面，面向 **小鹏 P7（8295P）**。
 
-本项目已升级为**完整 Android Gradle 源码工程**（包名沿用 `com.xpeng.p7show`，版本号 `2.3.1-horizon` / `versionCode 451`），**100% 保留官方 v2.3.1 原生能力**（仪表 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制、外观/内饰/镀铬条/轮毂自定义等），并将签名校验指纹更新为本发行版证书（启动不再弹出“非官方签名版本”警告，同时保留防二次打包倒卖校验）。
+本项目为**完整 Android Gradle 源码工程**（包名沿用 `com.xpeng.p7show`，版本号 `2.4.0` / `versionCode 454`），**100% 保留官方原生能力**（仪表 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制、外观/内饰/镀铬条/轮毂自定义等），并将签名校验指纹更新为本发行版证书（启动不再弹出“非官方签名版本”警告，同时保留防二次打包倒卖校验）。
 
 > 适配三种分屏比例：**1/3 分屏（`800 × 990`）**、**2/3 分屏（`1440 × 990`）**、**全屏（`2400 × 1200`）**。  
 > 完整从头至尾改动记录请查看：[**CHANGELOG.md**](CHANGELOG.md)。
 
 ---
 
-## 主要改动（相较官方 P7Show v2.3.1）
+## 主要改动（相较官方 P7Show）
+
+### 0. v2.4.0 核心升级（事件触发、灯组、充电汇总与全屏广角）
+- **Shell 端事件触发车辆数据代理（对齐上游 v2.4.0）**：开源 `caragent/`（编译生成 `assets/carprobe/carprobe.jar`）以 `shell` UID 连接 `car_service`，绕开 App UID 的 `CarPermissionManager` 权限拦截；内置原生 `ICarPropertyEventListener` 事件订阅 + `120ms` 快速变化检测 + `2s` 全量校验 + `15s` dumpsys 对账兜底，支持旧代理自动清理与按版本热替换。实车验证订阅 `61` 项、动态发现 `29` 项，车门、灯光、转向毫秒级同步。
+- **小鹏 P7 实车灯组精确控制**：运行时按 `|x| = 0.453` 切分前贯穿光剑（左/中/右），拆分后光剑与倒车灯，并将前杠两侧灯组并入近光灯控制；前灯组模式 `0`（及默认未知态）全灭（含前后光剑与基础灯带残光）、`1` 仅光剑、`2` 光剑+近光、`3` 自动大灯随近光信号开关；打转向灯/双闪时仅熄灭对应侧前光剑、中间段常亮；转向灯节奏优化为均匀 `520ms`（消除首拍常亮过久）。
+- **充电界面三态与充电完成汇总**：充电状态非 `0` 但暂无电流/功率（已插枪）即可触发充电场景；充完电流/功率归零后保留充电画面，左上角显示「**充电完成**」+ 当前续航 + **本次补充（km）** + **充入电量（kWh）** + **充电耗时**，直到拔枪（`chargeGun === 0`）或离开 P 档才退出。
+- **行车安全、持久化与个性化扩展**：新增 D 档车速 `> 10 km/h` 行车四门自动兜底关门；SR / 地图开关意图持久化重启自动恢复（含 `4.2s` 错峰防 30510 撞车）；新增场景随车机日夜模式、车身漆面金属度/粗糙度拉条、新能源车牌 6 色预设/自定义颜色与手动亮度；新增 E 版 NGP 判定及参数页「取数通道 / 智驾状态 / 灯光事件通道」完整诊断。
+- **全屏默认视角与广角优化**：全屏默认视角精调为 `yaw 42° / pitch 5° / width 0.695 / offX -0.080 / offY 0.005 / fov 28°`（消除广角畸变冲脸感）；调试台新增 `镜头广角 fov`、`前灯组 0/1/2/3`、`近光信号` 与 `充电四态` 模拟控制。
 
 ### 1. 3D 随动天空、阴雨雪反射与丝滑车漆过渡
 - **四时段随动天空穹顶与透视地面**：内置清晨（`morning`）、正午（`daylight`）、傍晚（`twilight`）、夜晚（`night`）四套天空穹顶与地面着色器，随镜头拖拽与 GPS 航向同步旋转。
@@ -62,6 +69,7 @@ P7Show-Horizon/
 ├── preview-server.cjs             # 本地无缓存调试服务器（http://127.0.0.1:8765/）
 ├── Start-Preview.cmd              # Windows 一键启动预览脚本
 ├── build-apk.ps1                  # Gradle 编译 Release APK 并校验签名脚本
+├── caragent/                      # 开源 Shell 端事件触发代理源码与 DEX 构建脚本
 ├── build.gradle / settings.gradle # Android Gradle 工程配置
 ├── gradlew / gradlew.bat / gradle/# Gradle Wrapper（8.9）
 ├── LICENSE                        # 上游开源许可协议（完整保留）
@@ -108,7 +116,7 @@ P7Show-Horizon/
    .\build-apk.ps1
    ```
    （或直接运行 `.\gradlew.bat assembleRelease`）
-4. 签名后的产物输出在 `dist/P7Show-Horizon-2.3.1.apk`。
+4. 签名后的产物输出在 `dist/P7Show-Horizon-2.4.0.apk`。
 
 > **签名与安装说明**
 > - 本发行版源码编译时使用 `signing/horizon.jks` 签名，且 `MainActivity.java` 的 `OFFICIAL_SIGN_SHA256` 已匹配该证书指纹（`7cbf9164ee3b8c6325d189a319e822a9ab81de3a61fb9501af9e26ed73b0f55a`），启动**不再弹出“检测到非官方签名版本”警告**。
@@ -121,7 +129,7 @@ P7Show-Horizon/
 
 | 项目 | 作者 | 仓库地址 |
 | :--- | :--- | :--- |
-| **上游原版 P7Show**（基于 `v2.3.1`） | **Hades-Heyds** | https://github.com/Hades-Heyds/P7Show |
+| **上游原版 P7Show**（参考 `v2.3.1` / `v2.4.0`） | **Hades-Heyds** | https://github.com/Hades-Heyds/P7Show |
 | **本改版 P7Show-Horizon（暮光版）** | **Clsital** | https://github.com/Clsital/P7Show-Horizon |
 
 - 衷心感谢上游作者 [@Hades-Heyds](https://github.com/Hades-Heyds) 开源并维护 **P7Show**，提供了完整的车机 3D 车模框架、ADB 车辆数据链路、仪表 SR 与融合小地图等全部核心能力。

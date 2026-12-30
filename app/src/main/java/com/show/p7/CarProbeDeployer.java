@@ -16,6 +16,8 @@ import java.io.InputStream;
  */
 public final class CarProbeDeployer {
 
+    public static final String AGENT_VER = "2.4.0-horizon";
+    private static final String VER_TAG = "# VER=";
     public static final String DIR = "/data/local/tmp/p7carprobe";
     public static final String JAR = DIR + "/carprobe.jar";
     public static final String SH = DIR + "/p7carprobe.sh";
@@ -53,23 +55,24 @@ public final class CarProbeDeployer {
         return execSh(script, 5000L);
     }
 
-    /** 幂等部署：代理已在跑则直接返回 true，否则投送并拉起。 */
+    /** 幂等部署：代理已在跑且版本与本地一致则直接返回 true，否则清理旧/冲突代理后重投拉起。 */
     public boolean deployIfNeeded() {
         try {
-            if (isRunning()) {
+            if (isRunning() && isVersionUpToDate()) {
                 lastLog = "already_running";
                 return true;
             }
+            stopLegacyAgents();
             execSh("mkdir -p " + DIR);
             if (!push("carprobe/carprobe.jar", "carprobe.jar")) return false;
             if (!push("carprobe/p7carprobe.sh", "p7carprobe.sh")) return false;
             execSh("chmod 755 " + SH);
-            String out = execSh("sh " + SH);
+            String out = execSh("sh " + SH, 12000L);
             lastLog = out == null ? "" : out.trim();
-            sleepQuietly(700L);
+            sleepQuietly(900L);
             boolean ok = isRunning();
             if (!ok) {
-                String tail = adb.execShell("tail -n 5 " + LOG);
+                String tail = adb.execShell("tail -n 10 " + LOG);
                 lastLog = lastLog + " | " + (tail == null ? "" : tail.trim());
             }
             return ok;
@@ -79,11 +82,50 @@ public final class CarProbeDeployer {
         }
     }
 
-    /** 代理进程是否存活（读 pid 文件后 kill -0 探测）。 */
+    /** 检查车机侧脚本版本标记与 carprobe.jar 字节大小是否与 APK 内置版本一致。 */
+    public boolean isVersionUpToDate() {
+        try {
+            byte[] jarBytes = readAsset("carprobe/carprobe.jar");
+            if (jarBytes == null || jarBytes.length == 0) return false;
+            long remoteJar = remoteSize("carprobe.jar");
+            if (remoteJar != jarBytes.length) return false;
+            String out = execSh("head -n 6 " + SH + " 2>/dev/null");
+            return out != null && out.contains(VER_TAG + AGENT_VER);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 清理残留或旧版/冲突的车机常驻代理进程（cp.Probe / carprobe.jar / p7agent / caragent）。 */
+    public void stopLegacyAgents() {
+        try {
+            execSh("SELF=$$; PARENT=$PPID; "
+                    + "if [ -f " + PID + " ]; then P=$(cat " + PID + " 2>/dev/null); "
+                    + "if [ -n \"$P\" ] && [ \"$P\" != \"$SELF\" ] && [ \"$P\" != \"$PARENT\" ]; then kill $P 2>/dev/null; fi; "
+                    + "rm -f " + PID + "; fi; "
+                    + "for d in /proc/[0-9]*; do p=${d#/proc/}; "
+                    + "if [ \"$p\" = \"$SELF\" ] || [ \"$p\" = \"$PARENT\" ]; then continue; fi; "
+                    + "[ -r \"$d/cmdline\" ] || continue; "
+                    + "c=$(tr \"\\0\" \" \" < \"$d/cmdline\" 2>/dev/null); "
+                    + "case \"$c\" in *cp.Probe*|*carprobe.jar*|*p7agent*|*caragent*) kill $p 2>/dev/null;; esac; "
+                    + "done; sleep 0.3; "
+                    + "for d in /proc/[0-9]*; do p=${d#/proc/}; "
+                    + "if [ \"$p\" = \"$SELF\" ] || [ \"$p\" = \"$PARENT\" ]; then continue; fi; "
+                    + "[ -r \"$d/cmdline\" ] || continue; "
+                    + "c=$(tr \"\\0\" \" \" < \"$d/cmdline\" 2>/dev/null); "
+                    + "case \"$c\" in *cp.Probe*|*carprobe.jar*|*p7agent*|*caragent*) kill -9 $p 2>/dev/null;; esac; "
+                    + "done", 8000L);
+        } catch (Throwable ignored) { }
+    }
+
+    /** 代理进程是否存活（读 pid 文件 + kill -0 + /proc/&lt;pid&gt;/cmdline 校验 cp.Probe，防止 PID 复用误判）。 */
     public boolean isRunning() {
         try {
             String out = execSh("P=$(cat " + PID + " 2>/dev/null); "
-                    + "if [ -n \"$P\" ]; then kill -0 $P 2>/dev/null && echo P7ALIVE:$P; fi");
+                    + "if [ -n \"$P\" ] && kill -0 $P 2>/dev/null && [ -r /proc/$P/cmdline ]; then "
+                    + "c=$(tr \"\\0\" \" \" < /proc/$P/cmdline 2>/dev/null); "
+                    + "case \"$c\" in *cp.Probe*) echo P7ALIVE:$P;; *) rm -f " + PID + ";; esac; "
+                    + "else rm -f " + PID + "; fi");
             return out != null && out.contains("P7ALIVE:");
         } catch (Throwable t) {
             return false;
@@ -92,10 +134,7 @@ public final class CarProbeDeployer {
 
     /** 停止代理（调试用）。 */
     public void stop() {
-        try {
-            execSh("P=$(cat " + PID + " 2>/dev/null); "
-                    + "if [ -n \"$P\" ]; then kill $P 2>/dev/null; fi; rm -f " + PID);
-        } catch (Throwable ignored) { }
+        stopLegacyAgents();
     }
 
     /** 取代理最近若干行日志，便于前端/诊断展示。 */

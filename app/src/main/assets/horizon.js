@@ -1073,14 +1073,18 @@ function updateHorizonFrame(camera, dt) {
       if (chargeSweepLight) chargeSweepLight.intensity = 0;
     }
   }
-  if (window.__P7CarPlate && typeof window.__P7CarPlate.setBrightness === 'function') {
+  if (window.__P7CarPlate && (typeof window.__P7CarPlate.setAutoBrightness === 'function' || typeof window.__P7CarPlate.setBrightness === 'function')) {
     const skyPlate = (horizonMode === 'sky' && currentHorizonKey === 'night') ? 0.38 : 1.0;
     const tgtPlate = skyPlate * (1 - chargeBlend) + 0.18 * chargeBlend;
     plateBright += (tgtPlate - plateBright) * Math.min(1, dt * 3.2);
     if (Math.abs(tgtPlate - plateBright) < 0.004) plateBright = tgtPlate;
     if (Math.abs(plateBright - lastSentPlateBright) > 0.001) {
       lastSentPlateBright = plateBright;
-      window.__P7CarPlate.setBrightness(plateBright);
+      if (typeof window.__P7CarPlate.setAutoBrightness === 'function') {
+        window.__P7CarPlate.setAutoBrightness(plateBright);
+      } else {
+        window.__P7CarPlate.setBrightness(plateBright);
+      }
     }
   }
 }

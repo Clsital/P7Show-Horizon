@@ -128,7 +128,7 @@ public class AdbClient {
     //      BCM_POWERMODE/VCU_CAR_STATIONARY_ST/VCU_BRAKE_SIG/VCU_PGEAR_VD）、续航（VCU_DSTBAT_DISP_CLTC_FLOAT/NEW）。
     //      全部沿用同一条 grep -E 合并抓取，不破坏既有 TPMS/车门/车窗/续航/充电通道。
     /** v2.2.2-beta2：属性过滤表达式集中一份，dumpsys 单轮查询与常驻流共用，避免双维护 */
-    private static final String GREP_PAT = "lastEvent: Property=BCM_DOOR|VCU_CURRENT_GEARLEV|VCU_BMS_SOCDISP|VCU_EBS_BATT_SOC|VCU_DSTBAT_DISP|VCU_DSTBAT_DISP_CLTC|VCU_DSTBAT_DISP_CLTC_FLOAT|VCU_DSTBAT_DISP_WLTP_FLOAT|VCU_DSTBAT_DISP_NEDC_FLOAT|VCU_DSTBAT_DISP_NEW|VCU_CHARGE_STATUS|VCU_CHARGE_GUN_STATUS|BCM_CHARG_GUNL_ST|BMS_BAT_CHRG_ST|BMS_CHARGE_MODE|VCU_CHARGE_BATTCAP_FLOAT|VCU_CHARGE_COMPLETE_TIME|VCU_ACCPEDAL_SIG|VCU_BRKPEDAL_ST|VCU_BRAKE_SIG|VCU_PGEAR_VD|BCM_POWERMODE|VCU_CAR_STATIONARY_ST|BCM_TRUNKAJAR|BCM_BONNET|BCM_CENTRAL_LOCK_SW|BCM_DOOR_UNLOCK_REQRES|VCU_VEHELC_CONSP_100M|VCU_VEHELC_CONSP_AVG|VCU_OBC_DCVOLT|VCU_OBC_DCCUR|VCU_DCCCS_CURR|VCU_DCCCS_SUMU|BCM_LTURNLAMP_ST|BCM_RTURNLAMP_ST|FOG_LIGHTS_SWITCH_XP|BCM_LOW_BEAM|BCM_FRONT_LIGHT_GROUP_MODE|BCM_WIN_POS|TPMS_PRFL|TPMS_PRFR|TPMS_PRRL|TPMS_PRRR|TPMS_TEMP_ALL|TPMS_PRWARN_ALL|TPMS_SYSFAULTWARN|TPMS_ABNORMALPRWARN|TPMS_SENSOR_RESET|ENV_OUTSIDE_TEMPERATURE|HVAC_INNER_TEMPERATURE|VCU_RAW_CAR_SPEED|IMU_SCULOCAT_CARSPEED|MCU_BATTERY_DATA|VCU_DEADBATTERY_FLAG|VCU_BAT_VOLT_LOW";
+    private static final String GREP_PAT = "lastEvent: Property=BCM_DOOR|VCU_CURRENT_GEARLEV|VCU_BMS_SOCDISP|VCU_EBS_BATT_SOC|VCU_DSTBAT_DISP|VCU_DSTBAT_DISP_CLTC|VCU_DSTBAT_DISP_CLTC_FLOAT|VCU_DSTBAT_DISP_WLTP_FLOAT|VCU_DSTBAT_DISP_NEDC_FLOAT|VCU_DSTBAT_DISP_NEW|VCU_CHARGE_STATUS|VCU_CHARGE_GUN_STATUS|BCM_CHARG_GUNL_ST|BMS_BAT_CHRG_ST|BMS_CHARGE_MODE|VCU_CHARGE_BATTCAP_FLOAT|VCU_CHARGE_COMPLETE_TIME|VCU_ACCPEDAL_SIG|VCU_BRKPEDAL_ST|VCU_BRAKE_SIG|VCU_PGEAR_VD|BCM_POWERMODE|VCU_CAR_STATIONARY_ST|BCM_TRUNKAJAR|BCM_BONNET|BCM_CENTRAL_LOCK_SW|BCM_DOOR_UNLOCK_REQRES|VCU_VEHELC_CONSP_100M|VCU_VEHELC_CONSP_AVG|VCU_OBC_DCVOLT|VCU_OBC_DCCUR|VCU_DCCCS_CURR|VCU_DCCCS_SUMU|BCM_LTURNLAMP_ST|BCM_RTURNLAMP_ST|FOG_LIGHTS_SWITCH_XP|BCM_LOW_BEAM|BCM_FRONT_LIGHT_GROUP_MODE|BCM_WIN_POS|TPMS_PRFL|TPMS_PRFR|TPMS_PRRL|TPMS_PRRR|TPMS_TEMP_ALL|TPMS_PRWARN_ALL|TPMS_SYSFAULTWARN|TPMS_ABNORMALPRWARN|TPMS_SENSOR_RESET|ENV_OUTSIDE_TEMPERATURE|HVAC_INNER_TEMPERATURE|VCU_RAW_CAR_SPEED|IMU_SCULOCAT_CARSPEED|MCU_BATTERY_DATA|VCU_DEADBATTERY_FLAG|VCU_BAT_VOLT_LOW|BCM_HAZARD_LIGHT_ST|BCM_HAZARD_SW|BCM_HAZARD_LAMP_ST|BCM_WARNING_LAMP_ST|BCM_EMERGENCY_LIGHT|BCM_EMERGENCY_LIGHT_ST|BCM_DOUBLE_FLASH|HAZARD_LIGHTS_STATE|HAZARD_LIGHTS_SWITCH|SCU_XPILOT_ST|SCU_ACC_ST|SCU_NGP_ST|SCU_XNGP_ST|SCU_HNGP_ST|SCU_CNGP_ST|SCU_LCC_SW|SCU_PILOT_ST|SCU_NGP_STATE|CDU_NGP_ST|XPILOT_NGP";
     private static final String DUMP_CMD =
             // v2.1.1 基线回滚（2026-11-17）：移除 v2.3 的 grep -m 80 截断。
             //   -m 80 在属性数超 80 的车机上会截掉靠后属性（车灯组 BCM_LTURNLAMP_ST / BCM_RTURNLAMP_ST /
@@ -241,11 +241,23 @@ public class AdbClient {
     // 避免「残缺轮整帧丢弃」连带把档位/胎压/SOC/车速一起停更。
     private Float cLowBeam, cFog, cFrontLightGroup;
     private Float[] cTpmsKpa;
+    private static volatile Float cV12, cI12;
+    private static volatile Integer cBsdL, cBsdR;
+    private static volatile CarProbeClient sActiveProbe;
     /** 本轮若为「按属性 ID 单点取值」，记录该属性名用于回填（该接口输出仅含 ID 不含名） */
     private volatile String pendingIdName = null;
     /** 按 ID 补取的关键属性轮转游标 */
     private int critIdx = 0;
     /** 关键属性（缺失时优先用 CarService 属性接口按 ID 单点补取） */
+    private static volatile long lastTurnEventAt = 0L;
+    private volatile String lastEventSrc = "";
+    private volatile long lastFastPushAt = 0L;
+    private volatile int lastSyncedPropIdCount = 0;
+    private static final String[] HAZARD_PROPS = new String[]{
+            "BCM_HAZARD_LIGHT_ST", "BCM_HAZARD_SW", "BCM_HAZARD_LAMP_ST",
+            "BCM_WARNING_LAMP_ST", "BCM_EMERGENCY_LIGHT", "BCM_EMERGENCY_LIGHT_ST",
+            "BCM_DOUBLE_FLASH", "HAZARD_LIGHTS_STATE", "HAZARD_LIGHTS_SWITCH"
+    };
     private static final String[] CRITICAL_PROPS = new String[]{
             "VCU_CURRENT_GEARLEV", "VCU_BMS_SOCDISP", "VCU_RAW_CAR_SPEED", "VCU_CHARGE_STATUS",
             "VCU_CHARGE_GUN_STATUS", "BCM_DOOR", "VCU_DSTBAT_DISP", "VCU_ACCPEDAL_SIG",
@@ -268,7 +280,7 @@ public class AdbClient {
     // 值段允许 int32Values / int32_values / int32Value、floatValues / float_values、byte(s)/bytes；
     // 再兜底一层 `value=123` / `mValue: 1.23` 的通用键值。
     private static final Pattern PROP_NAME = Pattern.compile(
-            "Property\\s*[=:]\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\(\\s*(\\d+)\\s*,\\s*(0x[0-9a-fA-F]+)\\s*\\))?");
+            "Property\\s*[=:]\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*(?:\\(\\s*(0x[0-9a-fA-F]+|\\d+)(?:\\s*,\\s*(0x[0-9a-fA-F]+|\\d+))?\\s*\\))?");
     private static final Pattern INT32_SEG = Pattern.compile(
             "int32(?:_?[Vv]alues?)?\\s*[:=]\\s*\\[([^\\]]*)\\]", Pattern.DOTALL);
     private static final Pattern INT32_SEG2 = Pattern.compile(
@@ -302,8 +314,11 @@ public class AdbClient {
     // v2.2.8-beta1：车机常驻取数代理客户端（127.0.0.1:17666）。健康时取代 dumpsys 轮询供数。
     private volatile CarProbeClient carProbe;
 
-    /** 绑定常驻代理；绑定后代理数据优先，代理断流（age>3s）自动回落 dumpsys 通道。 */
-    public void attachCarProbe(CarProbeClient client) { this.carProbe = client; }
+    /** 绑定常驻代理；绑定后代理数据优先，代理断流（age>5s）自动回落 dumpsys 通道。 */
+    public void attachCarProbe(CarProbeClient client) {
+        this.carProbe = client;
+        sActiveProbe = client;
+    }
 
     public CarProbeClient carProbe() { return carProbe; }
 
@@ -316,7 +331,7 @@ public class AdbClient {
         int[] winPosArr; // v56：BCM_WIN_POS 车窗位置四元素数组（关≈100、降下=0，仅供诊断展示，不做门判据）
         Map<String, Integer> doorProps; // v2.11：全部 BCM_DOOR* 属性透传（真车仅 BCM_DOOR 时为空）
         // v1.45：电耗 / 充电电压电流 / 灯光状态（int32/float 两种上报形态统一按 Float 存）
-        Float consp100m, conspAvg, obcVolt, obcCur, lturn, rturn, fog, lowBeam, frontLightGroup;
+        Float consp100m, conspAvg, obcVolt, obcCur, lturn, rturn, hazard, fog, lowBeam, frontLightGroup;
         // v1.54：快充电流 / 累计（VCU_DCCCS_CURR / DCCCS_SUMU，实车走 floatValues）
         Float dccsCurr, dccsSumu;
         // v2.14：四轮胎压（floatValues，kPa，序：左前/右前/左后/右后）+ 四轮胎温（int32Values，℃）
@@ -618,7 +633,18 @@ public class AdbClient {
                 // 灯光组（BCM_LOW_BEAM / FOG_LIGHTS_SWITCH_XP / BCM_FRONT_LIGHT_GROUP_MODE）、
                 // 静止标志（VCU_CAR_STATIONARY_ST）、车速、档位等仍以 dumpsys 真值为准。
                 // 因此代理健康时不再跳过取数，只把补齐频率降到 1s 级，避免全量 dump 占满车机 CPU。
-                if (carProbe != null && carProbe.isFresh()) {
+                // 新版 shell 常驻事件代理健康时，改为每 15s 做一轮 dumpsys 兜底对账；断流 1s 内自动恢复轮询。
+                if (carProbe != null && carProbe.isFresh() && carProbe.isVersionMatch(CarProbeDeployer.AGENT_VER)) {
+                    boolean sleptFull = true;
+                    for (int si = 0; si < 15 && !stopped; si++) {
+                        try { Thread.sleep(1000L); } catch (InterruptedException ie) { break; }
+                        if (carProbe == null || !carProbe.isFresh()) {
+                            sleptFull = false;
+                            break;
+                        }
+                    }
+                    if (!sleptFull && stopped) break;
+                } else if (carProbe != null && carProbe.isFresh()) {
                     try { Thread.sleep(Math.max(800L, pollIntervalMs())); } catch (InterruptedException ie) { /* 忽略 */ }
                 }
                 roundIdx++;
@@ -1083,12 +1109,8 @@ public class AdbClient {
         String lastName = null;
         String winSeg = null;  // v56：BCM_WIN_POS 完整属性段（车窗位置四元素数组）
         while (pm.find()) {
-            // v2.1.2：顺带记录「属性名 -> hex 属性 ID」，供 cmd car_service get-property-value 按 ID 补取
-            String g3 = pm.group(3);
-            if (g3 != null) {
-                String nm = pm.group(1);
-                if (nm != null && !propHexId.containsKey(nm)) propHexId.put(nm, g3);
-            }
+            // v2.1.2：兼容 (0xHEX)、(DEC)、(DEC, 0xHEX)、(0xHEX, DEC) 多种格式，记录 hex ID 供补取与事件订阅
+            recordPropId(pm.group(1), pm.group(2), pm.group(3));
             if (lastName != null) {
                 String seg = text.substring(lastIdx, pm.start());
                 parseSeg(lastName, seg, intVals, floatVals, bytesVals);
@@ -1144,6 +1166,7 @@ public class AdbClient {
         s.dccsSumu = pickFloat(floatVals, intVals, "VCU_DCCCS_SUMU");
         s.lturn = pickFloat(floatVals, intVals, "BCM_LTURNLAMP_ST");
         s.rturn = pickFloat(floatVals, intVals, "BCM_RTURNLAMP_ST");
+        s.hazard = pickHazard(floatVals, intVals);
         s.fog = pickFloat(floatVals, intVals, "FOG_LIGHTS_SWITCH_XP");
         s.lowBeam = pickFloat(floatVals, intVals, "BCM_LOW_BEAM");
         s.frontLightGroup = pickFloat(floatVals, intVals, "BCM_FRONT_LIGHT_GROUP_MODE");
@@ -1264,8 +1287,15 @@ public class AdbClient {
         // 灯字段由 CarProbeClient.fillMissing 与上层粘性缓存补齐（此前会整帧丢弃）。
         boolean lampUsable = s.lowBeam != null || s.fog != null || s.frontLightGroup != null;
         boolean probeOk = carProbe != null && carProbe.isFresh();
+        if (propHexId.size() != lastSyncedPropIdCount) {
+            lastSyncedPropIdCount = propHexId.size();
+            CarEventBridge.syncPropertyIds(propHexId);
+        }
+        if (text.contains("SCU_") || text.contains("NGP") || text.contains("XPILOT")) {
+            LccSource.feedFromDump(intVals, carStreamFresh() ? "stream" : "poll");
+        }
         if (lampUsable || probeOk) {
-            pushJs("window.__adbSnapshot=" + withSrc(lastSnapshot, probeOk ? "probe" : "dumpsys") + ";");
+            pushJs("window.__adbSnapshot=" + withSrc(lastSnapshot, probeOk ? "probe" : "dumpsys") + ";if(window.__onFastCarEvent)window.__onFastCarEvent();");
         }
         pushTpmsData(s); // v2.14：四轮胎压 bar 字符串（window.__tpmsData = {fl,fr,rl,rr}）
         // v2.1.2：本轮解析质量评估（连续空轮自动切换数据源）+ 诊断推送
@@ -1454,58 +1484,112 @@ public class AdbClient {
      * cmd car_service list_properties 的输出在各代 AAOS/P7 车型上格式不同，故只按
      * 「同一行里出现 hex ID 与 大写属性名」这一最稳特征配对，不依赖列顺序与分隔符。
      */
+    private void recordPropId(String name, String g2, String g3) {
+        if (name == null || propHexId.containsKey(name)) return;
+        String hex = toHexPropId(g2);
+        if (hex == null) hex = toHexPropId(g3);
+        if (hex != null) {
+            propHexId.put(name, hex);
+            hexName.put(hex.toLowerCase(), name);
+        }
+    }
+
+    private static String toHexPropId(String tok) {
+        if (tok == null) return null;
+        String t = tok.trim();
+        if (t.length() == 0) return null;
+        if (t.startsWith("0x") || t.startsWith("0X")) {
+            return t;
+        }
+        try {
+            long v = Long.parseLong(t);
+            if (v > 0L) return "0x" + Integer.toHexString((int) v);
+        } catch (NumberFormatException ignored) {
+        }
+        return null;
+    }
+
+    private void scanDumpPropertyIds() {
+        try {
+            String cmd = "sh -c 'dumpsys car_service 2>/dev/null | grep -E \"Property[=:].*(BCM_|VCU_|SCU_|FOG_|NGP|HAZARD|CDU_)\"'";
+            String out = jsonOutput(execShell(cmd, 5000L));
+            if (out == null || out.length() == 0) return;
+            Matcher m = PROP_NAME.matcher(out);
+            int added = 0;
+            while (m.find()) {
+                int before = propHexId.size();
+                recordPropId(m.group(1), m.group(2), m.group(3));
+                if (propHexId.size() > before) added++;
+            }
+            if (added > 0) {
+                Log.i(TAG, "dumpsys header scan added " + added + " property IDs, total=" + propHexId.size());
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void loadPropertyIds() {
         idChannelOk = false;
         idQueue.clear();
-        String out;
+        String out = null;
         try {
             out = jsonOutput(execShell("cmd car_service list_properties"));
         } catch (Throwable t) {
             Log.w(TAG, "list_properties 失败: " + t.getClass().getSimpleName());
-            return;
         }
-        if (out == null || out.trim().isEmpty()) return;
-        listPropsHead = out.replace('\n', ' ');
-        if (listPropsHead.length() > 600) listPropsHead = listPropsHead.substring(0, 600);
-        Matcher hexM = ID_HEX.matcher("");
-        Matcher nameM = ID_NAME.matcher("");
-        String[] lines = out.split("\n");
-        int pairs = 0;
-        for (int li = 0; li < lines.length; li++) {
-            String line = lines[li];
-            if (line == null || line.length() < 6) continue;
-            List<String> hexes = new ArrayList<String>(2);
-            hexM.reset(line);
-            while (hexM.find() && hexes.size() < 3) hexes.add(hexM.group(1));
-            if (hexes.isEmpty()) continue;
-            nameM.reset(line);
-            if (!nameM.find()) continue;
-            String nm = nameM.group(1);
-            String hex = hexes.get(0);
-            if (!propHexId.containsKey(nm)) propHexId.put(nm, hex);
-            hexName.put(hex.toLowerCase(), nm);
-            // 第二个 hex 通常是受支持的 areaId（如 0x0 / 0x1）
-            if (hexes.size() > 1 && !propAreaId.containsKey(nm)) propAreaId.put(nm, hexes.get(1));
-            pairs++;
+        if (out == null || out.trim().isEmpty()) {
+            try {
+                out = jsonOutput(execShell("cmd car_service list-properties"));
+            } catch (Throwable ignored) {
+            }
         }
-        if (pairs == 0) {
-            Log.w(TAG, "list_properties 有输出但未配对到属性 ID，len=" + out.length());
-            return;
+        if (out != null && !out.trim().isEmpty()) {
+            listPropsHead = out.replace('\n', ' ');
+            if (listPropsHead.length() > 600) listPropsHead = listPropsHead.substring(0, 600);
+            Matcher hexM = ID_HEX.matcher("");
+            Matcher nameM = ID_NAME.matcher("");
+            String[] lines = out.split("\n");
+            int pairs = 0;
+            for (int li = 0; li < lines.length; li++) {
+                String line = lines[li];
+                if (line == null || line.length() < 6) continue;
+                List<String> hexes = new ArrayList<String>(2);
+                hexM.reset(line);
+                while (hexM.find() && hexes.size() < 3) hexes.add(hexM.group(1));
+                if (hexes.isEmpty()) continue;
+                nameM.reset(line);
+                if (!nameM.find()) continue;
+                String nm = nameM.group(1);
+                String hex = hexes.get(0);
+                if (!propHexId.containsKey(nm)) propHexId.put(nm, hex);
+                hexName.put(hex.toLowerCase(), nm);
+                if (hexes.size() > 1 && !propAreaId.containsKey(nm)) propAreaId.put(nm, hexes.get(1));
+                pairs++;
+            }
+            if (pairs > 0) {
+                for (int i = 0; i < CRITICAL_PROPS.length; i++) {
+                    String nm = CRITICAL_PROPS[i];
+                    if (propHexId.containsKey(nm)) idQueue.add(nm);
+                }
+                List<String> rest = new ArrayList<String>();
+                for (String nm : propHexId.keySet()) {
+                    if (!idQueue.contains(nm)) rest.add(nm);
+                }
+                java.util.Collections.sort(rest);
+                idQueue.addAll(rest);
+                idCursor = 0;
+                idChannelOk = true;
+                Log.i(TAG, "属性 ID 表就绪: pairs=" + pairs + " queue=" + idQueue.size());
+            } else {
+                Log.w(TAG, "list_properties 有输出但未配对到属性 ID，len=" + out.length());
+            }
         }
-        // 关键属性排前，其余按字典序，保证档位/电量/SOC 的刷新优先级
-        for (int i = 0; i < CRITICAL_PROPS.length; i++) {
-            String nm = CRITICAL_PROPS[i];
-            if (propHexId.containsKey(nm)) idQueue.add(nm);
+        // 无论 list_properties 是否可用，都补扫一次 dumpsys Property 头，确保 BCM_/VCU_/SCU_/NGP ID 被事件桥订阅
+        scanDumpPropertyIds();
+        if (!propHexId.isEmpty() && propHexId.size() != lastSyncedPropIdCount) {
+            lastSyncedPropIdCount = propHexId.size();
+            CarEventBridge.syncPropertyIds(propHexId);
         }
-        List<String> rest = new ArrayList<String>();
-        for (String nm : propHexId.keySet()) {
-            if (!idQueue.contains(nm)) rest.add(nm);
-        }
-        java.util.Collections.sort(rest);
-        idQueue.addAll(rest);
-        idCursor = 0;
-        idChannelOk = true;
-        Log.i(TAG, "属性 ID 表就绪: pairs=" + pairs + " queue=" + idQueue.size());
     }
 
     /** 解析批量取值结果：以 @@hex 作段落分隔，逐段按属性名回填数值。 */
@@ -1808,6 +1892,384 @@ public class AdbClient {
         }
     }
 
+    /**
+     * Shell-UID 事件代理帧合并入口：绝不因 dumpFresh 丢弃事件帧。
+     * 将代理上报的非空字段合并进粘性缓存，立即构造完整快照并触发前端 __onFastCarEvent。
+     */
+    public synchronized void onCarProbeFrame(
+            Snapshot s, Integer turnSignalMask, Float v12, Float i12, Integer bsdL, Integer bsdR,
+            String trigger, String evKey, long now, long probeSeq, int probePort, long probeAgeMs) {
+        if (s == null) return;
+        Float prevL = pickFloat(floatVals, intVals, "BCM_LTURNLAMP_ST");
+        Float prevR = pickFloat(floatVals, intVals, "BCM_RTURNLAMP_ST");
+        Float prevH = pickHazard(floatVals, intVals);
+
+        putInt(intVals, "VCU_CURRENT_GEARLEV", s.gear);
+        putInt(intVals, "VCU_BMS_SOCDISP", s.soc);
+        putInt(intVals, "VCU_DSTBAT_DISP", s.rangeCur);
+        putFloat(floatVals, "VCU_DSTBAT_DISP_CLTC_FLOAT", s.rangeCltc);
+        putFloat(floatVals, "VCU_DSTBAT_DISP_WLTP_FLOAT", s.rangeWltp);
+        putFloat(floatVals, "VCU_DSTBAT_DISP_NEDC_FLOAT", s.rangeNedc);
+        putInt(intVals, "VCU_DSTBAT_DISP_NEW", s.rangeNew);
+        putInt(intVals, "VCU_CHARGE_STATUS", s.chargeStatus);
+        putInt(intVals, "VCU_CHARGE_GUN_STATUS", s.chargeGun);
+        putInt(intVals, "BCM_CHARG_GUNL_ST", s.chargeGunLid);
+        putInt(intVals, "BMS_BAT_CHRG_ST", s.bmsChrgSt);
+        putInt(intVals, "BMS_CHARGE_MODE", s.bmsChargeMode);
+        putFloat(floatVals, "VCU_CHARGE_BATTCAP_FLOAT", s.chgBattCap);
+        putInt(intVals, "VCU_CHARGE_COMPLETE_TIME", s.chgCompleteTime);
+        putInt(intVals, "VCU_EBS_BATT_SOC", s.ebsSoc);
+        putInt(intVals, "VCU_DEADBATTERY_FLAG", s.deadBatteryFlag);
+        putInt(intVals, "VCU_BAT_VOLT_LOW", s.batVoltLow);
+        putInt(intVals, "VCU_ACCPEDAL_SIG", s.accPedal);
+        putInt(intVals, "VCU_BRKPEDAL_ST", s.brkPedal);
+        putInt(intVals, "VCU_BRAKE_SIG", s.brakeSig);
+        putInt(intVals, "BCM_TRUNKAJAR", s.trunk);
+        putInt(intVals, "BCM_BONNET", s.bonnet);
+        putInt(intVals, "BCM_CENTRAL_LOCK_SW", s.centralLock);
+        putInt(intVals, "BCM_DOOR_UNLOCK_REQRES", s.doorUnlockReq);
+        putInt(intVals, "BCM_POWERMODE", s.powerMode);
+        putInt(intVals, "VCU_CAR_STATIONARY_ST", s.carStationary);
+        putInt(intVals, "VCU_PGEAR_VD", s.pgearVd);
+        putFloat(floatVals, "VCU_RAW_CAR_SPEED", s.rawCarSpeed);
+        putFloat(floatVals, "VCU_VEHELC_CONSP_100M", s.consp100m);
+        putFloat(floatVals, "VCU_VEHELC_CONSP_AVG", s.conspAvg);
+        putFloat(floatVals, "VCU_OBC_DCVOLT", s.obcVolt);
+        putFloat(floatVals, "VCU_OBC_DCCUR", s.obcCur);
+        putFloat(floatVals, "VCU_DCCCS_CURR", s.dccsCurr);
+        putFloat(floatVals, "VCU_DCCCS_SUMU", s.dccsSumu);
+        putFloat(floatVals, "HVAC_INNER_TEMPERATURE", s.innerTemp);
+        putFloat(floatVals, "ENV_OUTSIDE_TEMPERATURE", s.outTemp);
+        putInt(intVals, "TPMS_SYSFAULTWARN", s.tpmsSysFault);
+        putInt(intVals, "TPMS_ABNORMALPRWARN", s.tpmsAbnormal);
+        putInt(intVals, "TPMS_SENSOR_RESET", s.tpmsSensorReset);
+
+        if (s.doorsArr != null && s.doorsArr.length > 0) {
+            cDoorsArr = s.doorsArr;
+            intVals.put("BCM_DOOR", Integer.valueOf(s.doorsArr[0]));
+        }
+        if (s.winPosArr != null && s.winPosArr.length > 0) {
+            cWinPos = s.winPosArr;
+        }
+        if (s.tpmsKpa != null && s.tpmsKpa.length > 0) {
+            cTpmsKpa = s.tpmsKpa;
+        }
+        if (s.tpmsTemp != null && s.tpmsTemp.length > 0) {
+            cTpmsTemp = s.tpmsTemp;
+        }
+        if (s.tpmsWarnAll != null && s.tpmsWarnAll.length > 0) {
+            cTpmsWarn = s.tpmsWarnAll;
+        }
+        if (s.lturn != null) {
+            floatVals.put("BCM_LTURNLAMP_ST", s.lturn);
+            intVals.put("BCM_LTURNLAMP_ST", Integer.valueOf(Math.round(s.lturn.floatValue())));
+        }
+        if (s.rturn != null) {
+            floatVals.put("BCM_RTURNLAMP_ST", s.rturn);
+            intVals.put("BCM_RTURNLAMP_ST", Integer.valueOf(Math.round(s.rturn.floatValue())));
+        }
+        if (turnSignalMask != null && s.lturn == null && s.rturn == null) {
+            int mask = turnSignalMask.intValue();
+            floatVals.put("BCM_LTURNLAMP_ST", Float.valueOf((mask & 2) != 0 ? 1f : 0f));
+            intVals.put("BCM_LTURNLAMP_ST", Integer.valueOf((mask & 2) != 0 ? 1 : 0));
+            floatVals.put("BCM_RTURNLAMP_ST", Float.valueOf((mask & 1) != 0 ? 1f : 0f));
+            intVals.put("BCM_RTURNLAMP_ST", Integer.valueOf((mask & 1) != 0 ? 1 : 0));
+        }
+        if (s.hazard != null) {
+            floatVals.put("BCM_HAZARD_LIGHT_ST", s.hazard);
+            intVals.put("BCM_HAZARD_LIGHT_ST", Integer.valueOf(Math.round(s.hazard.floatValue())));
+        }
+        if (s.lowBeam != null) {
+            floatVals.put("BCM_LOW_BEAM", s.lowBeam);
+            cLowBeam = s.lowBeam;
+        }
+        if (s.fog != null) {
+            floatVals.put("FOG_LIGHTS_SWITCH_XP", s.fog);
+            cFog = s.fog;
+        }
+        if (s.frontLightGroup != null) {
+            floatVals.put("BCM_FRONT_LIGHT_GROUP_MODE", s.frontLightGroup);
+            cFrontLightGroup = s.frontLightGroup;
+        }
+        if (v12 != null) cV12 = v12;
+        if (i12 != null) cI12 = i12;
+        if (bsdL != null) cBsdL = bsdL;
+        if (bsdR != null) cBsdR = bsdR;
+
+        Float curL = pickFloat(floatVals, intVals, "BCM_LTURNLAMP_ST");
+        Float curR = pickFloat(floatVals, intVals, "BCM_RTURNLAMP_ST");
+        Float curH = pickHazard(floatVals, intVals);
+        boolean turnChanged = !floatEq(prevL, curL) || !floatEq(prevR, curR) || !floatEq(prevH, curH);
+        boolean turnFastEv = ("event".equals(trigger) || "diff".equals(trigger))
+                && ("turn_left".equals(evKey) || "turn_right".equals(evKey)
+                || "turn_signal".equals(evKey) || (evKey != null && evKey.startsWith("hazard")));
+        if (turnChanged || turnFastEv) {
+            lastTurnEventAt = now;
+        }
+
+        Snapshot merged = buildSnapshotFromCache(now);
+        lastKeyFields = keyFieldCount(merged);
+        lastSnapshot = snapshotToJson(merged);
+        lastSnapshotTs = now;
+        String base = lastSnapshot;
+        if (base != null && base.length() >= 2) {
+            String extra = "\"src\":\"probe\",\"probeSeq\":" + probeSeq
+                    + ",\"probePort\":" + probePort
+                    + ",\"ageMs\":" + probeAgeMs
+                    + ",\"probeTs\":" + now + ",";
+            base = "{" + extra + base.substring(1);
+        }
+        pushJs("window.__adbSnapshot=" + base + ";if(window.__onFastCarEvent)window.__onFastCarEvent();");
+        pushTpmsData(merged);
+    }
+
+    private static void putInt(Map<String, Integer> map, String key, Integer val) {
+        if (val != null) map.put(key, val);
+    }
+
+    private static void putFloat(Map<String, Float> map, String key, Float val) {
+        if (val != null) map.put(key, val);
+    }
+
+    private static boolean floatEq(Float a, Float b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return Math.abs(a.floatValue() - b.floatValue()) < 1e-4f;
+    }
+
+    /** 原生 ICarProperty 事件实时回调入口（不获取 ioLock，避免阻塞 ADB socket）。 */
+    public synchronized void onNativePropertyEvent(String propName, Object val, long ts) {
+        if (propName == null || propName.length() == 0) return;
+        boolean urgent = false;
+        boolean changed = false;
+        Integer intVal = null;
+        if (val instanceof Number) {
+            Number num = (Number) val;
+            double dv = num.doubleValue();
+            if (num instanceof Float || num instanceof Double) {
+                floatVals.put(propName, Float.valueOf(num.floatValue()));
+                if (Math.abs(dv - Math.rint(dv)) < 1e-4) {
+                    intVal = Integer.valueOf((int) Math.rint(dv));
+                    intVals.put(propName, intVal);
+                }
+            } else {
+                intVal = Integer.valueOf(num.intValue());
+                intVals.put(propName, intVal);
+                floatVals.put(propName, Float.valueOf(num.floatValue()));
+            }
+            changed = true;
+        } else if (val instanceof Boolean) {
+            int bv = ((Boolean) val).booleanValue() ? 1 : 0;
+            intVal = Integer.valueOf(bv);
+            intVals.put(propName, intVal);
+            floatVals.put(propName, Float.valueOf(bv));
+            changed = true;
+        } else if (val instanceof int[]) {
+            int[] arr = (int[]) val;
+            if ("BCM_DOOR".equals(propName)) {
+                cDoorsArr = arr.clone();
+                if (arr.length > 0) intVals.put(propName, Integer.valueOf(arr[0]));
+                urgent = true;
+                changed = true;
+            } else if ("BCM_WIN_POS".equals(propName)) {
+                cWinPos = arr.clone();
+                changed = true;
+            }
+        } else if (val instanceof Integer[]) {
+            Integer[] arr = (Integer[]) val;
+            int[] out = new int[arr.length];
+            for (int i = 0; i < arr.length; i++) out[i] = arr[i] == null ? 0 : arr[i].intValue();
+            if ("BCM_DOOR".equals(propName)) {
+                cDoorsArr = out;
+                if (out.length > 0) intVals.put(propName, Integer.valueOf(out[0]));
+                urgent = true;
+                changed = true;
+            } else if ("BCM_WIN_POS".equals(propName)) {
+                cWinPos = out;
+                changed = true;
+            }
+        } else if (val instanceof float[]) {
+            float[] arr = (float[]) val;
+            if ("BCM_WIN_POS".equals(propName)) {
+                int[] out = new int[arr.length];
+                for (int i = 0; i < arr.length; i++) out[i] = Math.round(arr[i]);
+                cWinPos = out;
+                changed = true;
+            }
+        } else if (val instanceof Float[]) {
+            Float[] arr = (Float[]) val;
+            if ("BCM_WIN_POS".equals(propName)) {
+                int[] out = new int[arr.length];
+                for (int i = 0; i < arr.length; i++) out[i] = arr[i] == null ? 0 : Math.round(arr[i].floatValue());
+                cWinPos = out;
+                changed = true;
+            }
+        } else if (val instanceof List<?>) {
+            List<?> list = (List<?>) val;
+            if ("BCM_DOOR".equals(propName) || "BCM_WIN_POS".equals(propName)) {
+                int[] out = new int[list.size()];
+                for (int i = 0; i < list.size(); i++) {
+                    Object item = list.get(i);
+                    out[i] = (item instanceof Number) ? Math.round(((Number) item).floatValue()) : 0;
+                }
+                if ("BCM_DOOR".equals(propName)) {
+                    cDoorsArr = out;
+                    if (out.length > 0) intVals.put(propName, Integer.valueOf(out[0]));
+                    urgent = true;
+                } else {
+                    cWinPos = out;
+                }
+                changed = true;
+            }
+        } else if (val instanceof Object[]) {
+            Object[] arr = (Object[]) val;
+            if ("BCM_DOOR".equals(propName) || "BCM_WIN_POS".equals(propName)) {
+                int[] out = new int[arr.length];
+                for (int i = 0; i < arr.length; i++) {
+                    Object item = arr[i];
+                    out[i] = (item instanceof Number) ? Math.round(((Number) item).floatValue()) : 0;
+                }
+                if ("BCM_DOOR".equals(propName)) {
+                    cDoorsArr = out;
+                    if (out.length > 0) intVals.put(propName, Integer.valueOf(out[0]));
+                    urgent = true;
+                } else {
+                    cWinPos = out;
+                }
+                changed = true;
+            }
+        }
+        if (!changed) return;
+
+        // 标准 AAOS TURN_SIGNAL_STATE 位掩码兜底：1=右转, 2=左转, 3=双闪
+        if ("TURN_SIGNAL_STATE".equals(propName) && intVal != null) {
+            int mask = intVal.intValue();
+            if (!intVals.containsKey("BCM_LTURNLAMP_ST") && !floatVals.containsKey("BCM_LTURNLAMP_ST")) {
+                floatVals.put("BCM_LTURNLAMP_ST", Float.valueOf((mask & 2) != 0 ? 1f : 0f));
+                intVals.put("BCM_LTURNLAMP_ST", Integer.valueOf((mask & 2) != 0 ? 1 : 0));
+            }
+            if (!intVals.containsKey("BCM_RTURNLAMP_ST") && !floatVals.containsKey("BCM_RTURNLAMP_ST")) {
+                floatVals.put("BCM_RTURNLAMP_ST", Float.valueOf((mask & 1) != 0 ? 1f : 0f));
+                intVals.put("BCM_RTURNLAMP_ST", Integer.valueOf((mask & 1) != 0 ? 1 : 0));
+            }
+            lastTurnEventAt = ts;
+            urgent = true;
+        }
+        if ("BCM_LTURNLAMP_ST".equals(propName)
+                || "BCM_RTURNLAMP_ST".equals(propName)
+                || isHazardProp(propName)) {
+            lastTurnEventAt = ts;
+            urgent = true;
+        } else if ("BCM_DOOR".equals(propName)
+                || "BCM_TRUNKAJAR".equals(propName)
+                || "BCM_BONNET".equals(propName)
+                || "VCU_CURRENT_GEARLEV".equals(propName)) {
+            urgent = true;
+        }
+        if (LccSource.isAdasProp(propName) && intVal != null) {
+            LccSource.feedValue(propName, intVal.intValue(), "event");
+        }
+
+        if (!urgent && lastFastPushAt > 0L && (ts - lastFastPushAt) < 25L) {
+            return;
+        }
+        lastFastPushAt = ts;
+        lastEventSrc = "event";
+        Snapshot s = buildSnapshotFromCache(ts);
+        lastKeyFields = keyFieldCount(s);
+        lastSnapshot = snapshotToJson(s);
+        lastSnapshotTs = ts;
+        pushJs("window.__adbSnapshot=" + withSrc(lastSnapshot, "event") + ";if(window.__onFastCarEvent)window.__onFastCarEvent();");
+    }
+
+    private Snapshot buildSnapshotFromCache(long ts) {
+        Snapshot s = new Snapshot();
+        s.ts = ts;
+        s.gear = intVals.get("VCU_CURRENT_GEARLEV");
+        s.soc = intVals.get("VCU_BMS_SOCDISP");
+        s.rangeCur = intVals.get("VCU_DSTBAT_DISP");
+        s.chargeStatus = intVals.get("VCU_CHARGE_STATUS");
+        s.chargeGun = intVals.get("VCU_CHARGE_GUN_STATUS");
+        s.accPedal = intVals.get("VCU_ACCPEDAL_SIG");
+        s.brkPedal = intVals.get("VCU_BRKPEDAL_ST");
+        s.doors = intVals.get("BCM_DOOR");
+        s.trunk = intVals.get("BCM_TRUNKAJAR");
+        s.bonnet = intVals.get("BCM_BONNET");
+        s.doorsArr = cDoorsArr;
+        s.winPosArr = cWinPos;
+        Float cltcF = floatVals.get("VCU_DSTBAT_DISP_CLTC_FLOAT");
+        Integer cltcI = intVals.get("VCU_DSTBAT_DISP_CLTC");
+        s.rangeCltc = cltcF != null ? cltcF : (cltcI != null ? cltcI.floatValue() : null);
+        s.rangeWltp = floatVals.get("VCU_DSTBAT_DISP_WLTP_FLOAT");
+        s.rangeNedc = floatVals.get("VCU_DSTBAT_DISP_NEDC_FLOAT");
+        s.consp100m = pickFloat(floatVals, intVals, "VCU_VEHELC_CONSP_100M");
+        s.conspAvg = pickFloat(floatVals, intVals, "VCU_VEHELC_CONSP_AVG");
+        s.obcVolt = pickFloat(floatVals, intVals, "VCU_OBC_DCVOLT");
+        s.obcCur = pickFloat(floatVals, intVals, "VCU_OBC_DCCUR");
+        s.dccsCurr = pickFloat(floatVals, intVals, "VCU_DCCCS_CURR");
+        s.dccsSumu = pickFloat(floatVals, intVals, "VCU_DCCCS_SUMU");
+        s.lturn = pickFloat(floatVals, intVals, "BCM_LTURNLAMP_ST");
+        s.rturn = pickFloat(floatVals, intVals, "BCM_RTURNLAMP_ST");
+        s.hazard = pickHazard(floatVals, intVals);
+        s.fog = pickFloat(floatVals, intVals, "FOG_LIGHTS_SWITCH_XP");
+        s.lowBeam = pickFloat(floatVals, intVals, "BCM_LOW_BEAM");
+        s.frontLightGroup = pickFloat(floatVals, intVals, "BCM_FRONT_LIGHT_GROUP_MODE");
+        Map<String, Integer> doorProps = new HashMap<String, Integer>();
+        for (Map.Entry<String, Integer> e : intVals.entrySet()) {
+            if (e.getKey().startsWith("BCM_DOOR")) doorProps.put(e.getKey(), e.getValue());
+        }
+        s.doorProps = doorProps.isEmpty() ? null : doorProps;
+        s.tpmsKpa = cTpmsKpa;
+        s.tpmsTemp = cTpmsTemp;
+        s.tpmsWarnAll = cTpmsWarn;
+        s.chargeGunLid = intVals.get("BCM_CHARG_GUNL_ST");
+        s.bmsChrgSt = intVals.get("BMS_BAT_CHRG_ST");
+        s.bmsChargeMode = intVals.get("BMS_CHARGE_MODE");
+        s.chgBattCap = floatVals.get("VCU_CHARGE_BATTCAP_FLOAT");
+        s.chgCompleteTime = intVals.get("VCU_CHARGE_COMPLETE_TIME");
+        s.ebsSoc = intVals.get("VCU_EBS_BATT_SOC");
+        s.mcuBatteryLen = bytesVals.get("MCU_BATTERY_DATA");
+        s.deadBatteryFlag = intVals.get("VCU_DEADBATTERY_FLAG");
+        s.batVoltLow = intVals.get("VCU_BAT_VOLT_LOW");
+        s.tpmsSysFault = intVals.get("TPMS_SYSFAULTWARN");
+        s.tpmsAbnormal = intVals.get("TPMS_ABNORMALPRWARN");
+        s.tpmsSensorReset = intVals.get("TPMS_SENSOR_RESET");
+        s.outTemp = floatVals.get("ENV_OUTSIDE_TEMPERATURE");
+        s.innerTemp = floatVals.get("HVAC_INNER_TEMPERATURE");
+        s.rangeCltcF = floatVals.get("VCU_DSTBAT_DISP_CLTC_FLOAT");
+        s.rangeNew = intVals.get("VCU_DSTBAT_DISP_NEW");
+        s.rawCarSpeed = pickFloat(floatVals, intVals, "VCU_RAW_CAR_SPEED");
+        s.imuCarSpeed = floatVals.get("IMU_SCULOCAT_CARSPEED");
+        s.centralLock = intVals.get("BCM_CENTRAL_LOCK_SW");
+        s.doorUnlockReq = intVals.get("BCM_DOOR_UNLOCK_REQRES");
+        s.powerMode = intVals.get("BCM_POWERMODE");
+        s.carStationary = intVals.get("VCU_CAR_STATIONARY_ST");
+        s.brakeSig = intVals.get("VCU_BRAKE_SIG");
+        s.pgearVd = intVals.get("VCU_PGEAR_VD");
+        if (s.lowBeam == null) s.lowBeam = cLowBeam;
+        if (s.fog == null) s.fog = cFog;
+        if (s.frontLightGroup == null) s.frontLightGroup = cFrontLightGroup;
+        return s;
+    }
+
+    private static boolean isHazardProp(String name) {
+        for (int i = 0; i < HAZARD_PROPS.length; i++) {
+            if (HAZARD_PROPS[i].equals(name)) return true;
+        }
+        return false;
+    }
+
+    private static Float pickHazard(Map<String, Float> floatVals, Map<String, Integer> intVals) {
+        Float best = null;
+        for (int i = 0; i < HAZARD_PROPS.length; i++) {
+            Float v = pickFloat(floatVals, intVals, HAZARD_PROPS[i]);
+            if (v == null) continue;
+            if (v.floatValue() > 0f) return v;
+            if (best == null) best = v;
+        }
+        return best;
+    }
+
     /** v1.45：优先 float 值、其次 int 值的取值助手（int32/float 两种上报形态均可解析） */
     private static Float pickFloat(Map<String, Float> floatVals, Map<String, Integer> intVals, String name) {
         Float f = floatVals.get(name);
@@ -1889,6 +2351,7 @@ public class AdbClient {
         b.append("\"dccsSumu\":").append(nv(s.dccsSumu)).append(',');
         b.append("\"lturn\":").append(nv(s.lturn)).append(',');
         b.append("\"rturn\":").append(nv(s.rturn)).append(',');
+        b.append("\"hazard\":").append(nv(s.hazard)).append(',');
         b.append("\"fog\":").append(nv(s.fog)).append(',');
         b.append("\"lowBeam\":").append(nv(s.lowBeam)).append(',');
         b.append("\"frontLightGroup\":").append(nv(s.frontLightGroup)).append(',');
@@ -1972,10 +2435,10 @@ public class AdbClient {
         // 本段只补 dumpsys 里拿不到的三类高频原始信号：12V 蓄电池电压/电流、左右盲区 BSD。
         // 纪律：CarBridge 内部 3 秒缓存 + 合法域过滤 + 失败只记 lastErr，此处不抛异常、不阻塞解析。
         // 无效表达：数值字段一律 null（前端按"无数据"处理，不得显示 0），bridgeAge=-1 表示从未成功。
-        Float v12 = CarBridge.volt();
-        Float i12 = CarBridge.amp();
-        int bsdL = CarBridge.bsdLeft();
-        int bsdR = CarBridge.bsdRight();
+        Float v12 = cV12 != null ? cV12 : CarBridge.volt();
+        Float i12 = cI12 != null ? cI12 : CarBridge.amp();
+        int bsdL = cBsdL != null ? cBsdL.intValue() : CarBridge.bsdLeft();
+        int bsdR = cBsdR != null ? cBsdR.intValue() : CarBridge.bsdRight();
         b.append(",\"v12\":").append(v12 == null ? "null" : String.valueOf(Math.round(v12.floatValue() * 100) / 100.0d));
         b.append(",\"i12\":").append(i12 == null ? "null" : String.valueOf(Math.round(i12.floatValue() * 100) / 100.0d));
         b.append(",\"bsdL\":").append(bsdL < 0 ? "null" : String.valueOf(bsdL));
@@ -1984,6 +2447,35 @@ public class AdbClient {
         b.append(",\"bridgeAge\":").append(CarBridge.ageMs());
         String berr = CarBridge.lastErr();
         b.append(",\"bridgeErr\":").append(berr == null ? "null" : jsStr(berr));
+        b.append(",\"turnEvAt\":").append(lastTurnEventAt);
+        CarProbeClient p = sActiveProbe;
+        if (p != null && p.isFresh()) {
+            b.append(",\"evMode\":").append(jsStr(p.agentMode()));
+            b.append(",\"evTrigger\":").append(jsStr(p.lastTrigger()));
+            b.append(",\"evSub\":").append(p.evSub());
+            b.append(",\"evCnt\":").append(p.evCnt());
+            b.append(",\"evTx\":").append(p.evTx());
+            b.append(",\"evAt\":").append(p.evAt());
+            b.append(",\"evName\":").append(jsStr(p.evName()));
+            b.append(",\"evList\":").append(jsStr(p.evList()));
+            b.append(",\"evDiscovered\":").append(p.discoveredCount());
+            b.append(",\"agentVer\":").append(jsStr(p.agentVer()));
+            String peerr = p.evErr();
+            b.append(",\"evErr\":").append(peerr == null || peerr.length() == 0 ? "null" : jsStr(peerr));
+        } else {
+            b.append(",\"evMode\":\"fallback\"");
+            b.append(",\"evTrigger\":\"\"");
+            b.append(",\"evSub\":").append(CarEventBridge.subscribedCount());
+            b.append(",\"evCnt\":").append(CarEventBridge.eventCount());
+            b.append(",\"evTx\":").append(CarEventBridge.txCount());
+            b.append(",\"evAt\":").append(CarEventBridge.lastEventAt());
+            b.append(",\"evName\":").append(jsStr(CarEventBridge.lastEventName()));
+            b.append(",\"evList\":").append(jsStr(CarEventBridge.subscribedSummary()));
+            b.append(",\"evDiscovered\":0");
+            b.append(",\"agentVer\":\"\"");
+            String eerr = CarEventBridge.lastErr();
+            b.append(",\"evErr\":").append(eerr == null || eerr.length() == 0 ? "null" : jsStr(eerr));
+        }
         b.append('}');
         return b.toString();
     }
