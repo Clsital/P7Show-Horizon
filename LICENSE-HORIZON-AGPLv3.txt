@@ -1,0 +1,55 @@
+P7 SHOW · 暮光版（P7Show-Horizon）开源附加协议说明（GNU AGPLv3）
+========================================================================
+
+版权声明 / Copyright Notice:
+- 上游基础项目 P7Show Copyright (c) Hades-Heyds（https://github.com/Hades-Heyds/P7Show）
+  原始许可协议完整保留在仓库根目录 LICENSE 文件中。
+- 本改版 P7Show-Horizon（暮光版）全部原创与二次开发部分
+  Copyright (c) 2026 Clsital（https://github.com/Clsital/P7Show-Horizon）
+
+适用范围（AGPLv3）:
+本仓库中由 Clsital 原创或修改的源代码与脚本，包括但不限于：
+- app/src/main/assets/horizon.js、horizon.css、carplate.js 及 index.html 中的暮光版定制改动；
+- caragent/（开源 Shell 端事件触发车辆数据代理及 build-dex.ps1）；
+- app/src/main/java/com/show/p7/ 中的相关适配与事件触发改动；
+- P7-Debug.html、preview-server.cjs 及构建脚本。
+
+上述部分采用 **GNU Affero General Public License v3.0（AGPL-3.0）** 授权，
+完整英文官方协议文本见：https://www.gnu.org/licenses/agpl-3.0.txt
+
+核心约束与防二道贩子声明:
+1. **强制传染性开源（Copyleft）**：任何个人或组织若对本改版进行修改、重打包、
+   二次分发，或基于其代码向他人提供网络/远程服务，必须以相同的 **AGPLv3** 协议
+   完整公开其全部对应源代码（含构建脚本与修改说明），并完整保留原始版权声明、
+   作者署名与仓库地址。
+2. **双重约束（非商用）**：本软件基于上游 P7Show，须同时遵守根目录 LICENSE 文件的
+   非商用条款——严禁未经授权的商业转售、闭源打包、去署名篡改、闲鱼/淘宝/微信群等
+   任何形式的收费倒卖或付费进群牟利。
+3. **侵权与反倒卖提示**：本软件永久免费开源。任何收费版本或拒绝公开源码的二次
+   分发版本均违反上述协议并涉嫌侵权/诈骗。
+4. **免责声明**：本软件按“现状（AS IS）”提供，不提供任何明示或默示担保。
+   使用本软件产生的一切后果（含行车安全、设备故障与系统异常）由使用者自行承担；
+   请勿在驾驶过程中操作设置界面。
+
+------------------------------------------------------------------------
+GNU AFFERO GENERAL PUBLIC LICENSE
+Version 3, 19 November 2007
+
+This program (the original modifications and additions in P7Show-Horizon)
+is free software: you can redistribute it and/or modify it under the terms
+of the GNU Affero General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License
+for more details.
+
+You should have received a copy of the GNU Affero General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/agpl-3.0.txt>.
+
+Note: Upstream P7Show portions remain governed by the original P7 SHOW
+License in LICENSE (Copyright (c) Hades-Heyds). All downstream distributions
+must satisfy both LICENSE and this AGPLv3 notice, including full source code
+disclosure and non-commercial / anti-reseller restrictions.

@@ -1,11 +1,37 @@
 # P7 SHOW · 暮光版（P7Show-Horizon）
 
+![Version](https://img.shields.io/badge/version-v2.4.0-2d6cf6)
+![License](https://img.shields.io/badge/license-AGPLv3%20%2B%20P7Show%20Non--Commercial-d93025)
+![Target](https://img.shields.io/badge/target-XPeng%20P7%20(8295P)-10a37f)
+
 基于开源项目 [**P7Show**](https://github.com/Hades-Heyds/P7Show)（同步跟进 [**v2.4.0**](https://github.com/Hades-Heyds/P7Show/releases/tag/v2.4.0) 事件触发架构）深度定制的极简风格 3D 车机桌面，面向 **小鹏 P7（8295P）**。
+
+> **防二道贩子声明**：本改版原创与二次开发部分采用 **[GNU AGPLv3](LICENSE-HORIZON-AGPLv3.txt)** 强传染性开源协议，同时须遵守上游 **[P7 SHOW 非商用许可协议](LICENSE)**。任何修改、重打包、分发或提供相关服务均须**完整开源全部源码并保留署名**，**严禁闭源倒卖、去署名、付费售卖或付费进群牟利**！
 
 本项目为**完整 Android Gradle 源码工程**（包名沿用 `com.xpeng.p7show`，版本号 `2.4.0` / `versionCode 454`），**100% 保留官方原生能力**（仪表 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制、外观/内饰/镀铬条/轮毂自定义等），并将签名校验指纹更新为本发行版证书（启动不再弹出“非官方签名版本”警告，同时保留防二次打包倒卖校验）。
 
 > 适配三种分屏比例：**1/3 分屏（`800 × 990`）**、**2/3 分屏（`1440 × 990`）**、**全屏（`2400 × 1200`）**。  
 > 完整从头至尾改动记录请查看：[**CHANGELOG.md**](CHANGELOG.md)。
+
+---
+
+## 界面预览（2/3 分屏 · 月光银）
+
+### 四时段随动场景
+
+| 清晨（Morning） | 正午（Daylight） |
+| :---: | :---: |
+| ![清晨场景](docs/screenshots/01-morning.jpg) | ![正午场景](docs/screenshots/02-daylight.jpg) |
+| **傍晚（Twilight）** | **夜晚（Night）** |
+| ![傍晚场景](docs/screenshots/03-twilight.jpg) | ![夜晚场景](docs/screenshots/04-night.jpg) |
+
+### 天气、充电、车门与 SR 场景
+
+| 雨天氛围（Rain） | SU7 风格充电动画（Charging） |
+| :---: | :---: |
+| ![雨天场景](docs/screenshots/05-rain.jpg) | ![充电动画](docs/screenshots/06-charging.jpg) |
+| **开门动画与内饰细节（Doors）** | **SR 智驾与光毯展示（SR）** |
+| ![开门动画](docs/screenshots/07-doors.jpg) | ![SR展示](docs/screenshots/08-sr.jpg) |
 
 ---
 
@@ -73,7 +99,9 @@ P7Show-Horizon/
 ├── build.gradle / settings.gradle # Android Gradle 工程配置
 ├── gradlew / gradlew.bat / gradle/# Gradle Wrapper（8.9）
 ├── LICENSE                        # 上游开源许可协议（完整保留）
+├── LICENSE-HORIZON-AGPLv3.txt     # 本改版原创与二次开发部分 AGPLv3 附加协议
 ├── CHANGELOG.md                   # 从头至尾全量改动文档
+├── docs/screenshots/              # README 2/3 分屏月光银展示截图
 ├── look/check231.cjs              # Chrome 无头自动化回归检查脚本
 ├── HOME-HANDOFF.md                # 开发交接与架构备忘
 └── app/
@@ -138,10 +166,12 @@ P7Show-Horizon/
 
 ---
 
-## 开源声明与免责声明
+## 开源协议（AGPLv3）与防二道贩子声明
 
-1. **开源说明**：本项目为开源项目，源代码公开于上方 GitHub 仓库，欢迎学习、交流与反馈问题。
-2. **免费使用**：本软件完全免费，**任何以本软件或上游项目名义收取费用、倒卖、付费进群或变相牟利的行为均为诈骗**。
-3. **使用范围与协议摘要**：本软件仅供个人学习、研究与非商业技术交流使用；禁止未经授权的商业转售、二次分发与倒卖；基于本项目进行的衍生分发必须保留上游作者与本仓库的版权声明及开源地址。
-4. **无官方关联**：本项目为个人开源定制作品，与小鹏汽车及任何汽车厂商均无任何官方关系。
+1. **双重开源协议约束**：
+   - **上游基础项目**：`P7Show` 原始部分继续受根目录 [**LICENSE**](LICENSE)（Copyright © `Hades-Heyds`）保护与约束，禁止未经授权的商业用途与二次倒卖。
+   - **本改版原创与二次开发部分**：本仓库由 `Clsital` 新增或修改的全部源代码、脚本与工具（含 `horizon.js`、`horizon.css`、`carplate.js`、`caragent/`、`P7-Debug.html` 等）采用 **[GNU Affero General Public License v3.0（AGPLv3）](LICENSE-HORIZON-AGPLv3.txt)** 授权（官方英文全文：https://www.gnu.org/licenses/agpl-3.0.txt）。
+2. **强制传染性开源（防闭源二道贩子）**：任何个人或组织对本改版进行修改、重打包、二次分发，或基于本代码向他人提供网络/远程服务，**必须以相同的 AGPLv3 协议完整公开其全部对应源代码（含构建脚本与修改说明）**，并保留原作者署名与开源仓库地址。
+3. **永久免费 · 严禁倒卖**：本软件永久免费开源。**任何闭源打包、去署名篡改、闲鱼/淘宝/微信群等任何形式的收费倒卖、付费进群或变相牟利行为均违反 AGPLv3 与上游非商用协议，属于侵权/诈骗行为。**
+4. **使用范围与无官方关联**：本软件仅供个人学习、研究与非商业技术交流使用，与小鹏汽车及任何汽车厂商均无任何官方关系。
 5. **免责声明**：本软件按「现状（AS IS）」提供，可能存在不可预知的问题或兼容性风险。**请勿在驾驶过程中操作设置界面或分散驾驶注意力**；使用本软件即表示您已充分知悉并自愿承担由此产生的一切后果，上游作者与改版作者均不承担任何责任。
