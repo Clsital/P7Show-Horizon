@@ -221,10 +221,11 @@
     </div>
 
     <div class="group">
-      <div class="group-title">功能模拟（SR / 地图）</div>
-      <div class="btn-row c2">
+      <div class="group-title">功能模拟（SR / 地图 / 导航）</div>
+      <div class="btn-row c3">
         <button class="btn" id="srMockBtn">SR 模拟：关</button>
         <button class="btn" id="mapMockBtn">地图模拟：关</button>
+        <button class="btn" id="navMockBtn">导航模拟：关</button>
       </div>
     </div>
 
@@ -744,7 +745,7 @@ function pushMockMapFrame() {
   if (hint) hint.style.display = 'none';
 }
 function syncSimBtns() {
-  const w = fw();
+  const w = fw(), d = fd();
   if (!w) return;
   const srBtn = document.getElementById('srMockBtn');
   if (srBtn) {
@@ -759,7 +760,25 @@ function syncSimBtns() {
     mapBtn.classList.toggle('active', mapOn);
     mapBtn.textContent = mapOn ? '地图模拟：开' : '地图模拟：关';
   }
+  const navBtn = document.getElementById('navMockBtn');
+  if (navBtn) {
+    const navOn = !!(d && d.body && d.body.classList.contains('nav-card-on'));
+    navBtn.classList.toggle('active', navOn);
+    navBtn.textContent = navOn ? '导航模拟：开' : '导航模拟：关';
+  }
 }
+document.getElementById('navMockBtn').addEventListener('click', () => {
+  const w = fw(), d = fd();
+  if (!w || !d || !w.__navCard || typeof w.__navCard.demo !== 'function') { toast('导航模块未就绪'); return; }
+  const isOn = d.body.classList.contains('nav-card-on');
+  if (isOn) {
+    w.__navCard.demo({ guide: false, route: false });
+  } else {
+    w.__navCard.demo({ guide: true, route: true, turn: 9, turnName: '直行', segment: 236, road: '江南大道', dist: 4200, time: 540 });
+  }
+  syncSimBtns();
+  setTimeout(syncSimBtns, 60);
+});
 document.getElementById('srMockBtn').addEventListener('click', () => {
   const d = fd();
   const btn = d && d.getElementById('previewSrMockBtn');

@@ -82,7 +82,7 @@
   #gearSpeedVal { font-size: 3.9vw; font-weight: 600; letter-spacing: 0.02em; line-height: 1; }
   /* v2.3.0beta43：档位时速行（速度 + 辅助驾驶状态圆环徽标 ACC/LCC/NGP） */
   #gearSpeedRow { display: flex; align-items: center; justify-content: center; gap: 0; line-height: 1; white-space: nowrap; }
-  #gearSpeedWrap.no-speed #adasBadge { display: none !important; }
+  #gearSpeedWrap.no-speed ~ #adasBadge, #gearSpeedWrap.no-speed #adasBadge { display: none !important; }
   #adasBadge {
     display: inline-flex; align-items: center; justify-content: center;
     flex: none; box-sizing: border-box; border-radius: 50%;
@@ -3126,8 +3126,9 @@
     <!-- 暮光版左上角圆角胶囊 PRND 档位（同步实车 VCU_CURRENT_GEARLEV） -->
     <div id="gearSpeedWrap">
       <div id="gears" aria-label="档位"><span data-g="P">P</span><span data-g="R">R</span><span data-g="N">N</span><span data-g="D">D</span></div>
-      <div id="gearSpeedRow"><span id="gearSpeedVal">P</span><span id="adasBadge" style="display:none"><svg id="adasBadgeIcon" viewBox="0 0 64 64" aria-hidden="true"><path d="M 12.6 51.1 A 28.0 28.0 0 1 1 51.4 51.1" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/><path d="M 13.4 25.4 C 21.4 21.4 42.6 21.4 50.6 25.4 C 52.4 26.3 53.0 27.8 52.8 30.6 C 52.6 32.7 51.4 33.8 49.4 33.9 L 45.4 34.0 C 43.6 34.1 42.6 35.2 42.1 37.1 L 41.2 40.0 C 40.7 41.6 39.4 42.4 37.6 42.4 L 26.4 42.4 C 24.6 42.4 23.3 41.6 22.8 40.0 L 21.9 37.1 C 21.4 35.2 20.4 34.1 18.6 34.0 L 14.6 33.9 C 12.6 33.8 11.4 32.7 11.2 30.6 C 11.0 27.8 11.6 26.3 13.4 25.4 Z" fill="currentColor"/></svg><span id="adasBadgeTxt">LCC</span></span></div>
+      <div id="gearSpeedRow"><span id="gearSpeedVal">P</span></div>
     </div>
+    <span id="adasBadge" style="display:none"><svg id="adasBadgeIcon" viewBox="0 0 64 64" aria-hidden="true"><path d="M 12.6 51.1 A 28.0 28.0 0 1 1 51.4 51.1" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/><path d="M 13.4 25.4 C 21.4 21.4 42.6 21.4 50.6 25.4 C 52.4 26.3 53.0 27.8 52.8 30.6 C 52.6 32.7 51.4 33.8 49.4 33.9 L 45.4 34.0 C 43.6 34.1 42.6 35.2 42.1 37.1 L 41.2 40.0 C 40.7 41.6 39.4 42.4 37.6 42.4 L 26.4 42.4 C 24.6 42.4 23.3 41.6 22.8 40.0 L 21.9 37.1 C 21.4 35.2 20.4 34.1 18.6 34.0 L 14.6 33.9 C 12.6 33.8 11.4 32.7 11.2 30.6 C 11.0 27.8 11.6 26.3 13.4 25.4 Z" fill="currentColor"/></svg><span id="adasBadgeTxt">LCC</span></span>
   </div>
 
   <!-- beta42：屏幕右上角竖列快捷入口（上：设置 / 下：车辆状态），磨砂玻璃背板，按钮为正方形 7vh×7vh；
@@ -8105,7 +8106,7 @@
         PFull: { yaw: 42.0, pitch: 5.0,  name: 'P档全屏·左前3/4微俯视' },
         N13:   { yaw: 180, pitch: 12.0, name: '非P档三分屏·正车尾抬高12°' },
         N7:    { yaw: 160, pitch: 12.0, name: '非P档七分屏·左后3/4（图三）' },
-        NFull: { yaw: 145, pitch: 14.0, name: '非P档全屏·左后3/4（图二）' }
+        NFull: { yaw: 155.7, pitch: 12.3, name: '非P档全屏·左后3/4' }
       };
       var PARKED_WIDTH = { P13: 0.94, P7: 0.675, PFull: 0.58 };
       var PARKED_OFF = {
@@ -8139,6 +8140,10 @@
         P7:    { yaw: 147.1, pitch: 4.5, width: 0.685, offX: 0.065, offY: 0.025 },
         P13:   { yaw: 147.1, pitch: 4.5, width: 0.900, offX: 0.040, offY: -0.065 },
         PFull: { yaw: 147.1, pitch: 4.5, width: 0.540, offX: 0.045, offY: 0.085 }
+      };
+      // 行驶（D 档）专属构图参数（全屏对齐 2/3 屏 N7 占屏与拉远距离）
+      var DRIVE_CAM_PRESETS = {
+        NFull: { yaw: 155.7, pitch: 12.3, width: 0.235, offX: -0.030, offY: 0.000 }
       };
       var reverseCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
       var reverseCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
@@ -8370,12 +8375,8 @@
         var dNonP = Math.max(sz.length() / 2 * 2.6, 3) * 1.3;
         put('N13', dNonP);
         put('N7', dNonP);
-        // NFull：车身正右侧（-x 侧，与充电视角相对的另一侧），距离 = 充电视角距离 ×2（充电视角 d = max(dV,dH)*1.25*1.25*1.17，侧视占屏 0.98）
-        var phs = projHalf(caseViewDir('NFull'));
-        var dVs = phs.y / (tanV * 0.94);
-        var dHs = phs.x / (0.98 * tanH);
-        var dCharge = Math.max(dVs, dHs) * 1.25 * 1.25 * 1.17;
-        put('NFull', dCharge * 2);
+        // NFull：全屏 D 档专属参数（yaw 155.7°, pitch 12.3°, width 0.235，拉远对齐 2/3 屏 N7 构图）
+        putParked('NFull', DRIVE_CAM_PRESETS.NFull.width);
         /* beta44：默认位姿重算后，把 6 场景记忆角度同步成新的 caseCustomPos/Target（模型中心可能随加载/换轮毂变化） */
         applyCaseViewMemToCustom();
         // 诊断：打印六档目标角度与距离（验收「六档 yaw 互不相同」）
@@ -8480,6 +8481,7 @@
       function enterChargeScene() {
         if (!model || !chargeModeOn) return;
         chargeSceneActive = true;
+        try { if (typeof window.__p7ChargeSuspendLinks === 'function') window.__p7ChargeSuspendLinks(); } catch (eCS) { }
         if (doorLinkActive || doorLinkRestoreActive) dropDoorLinkForCase('enterChargeScene');
         for (var _ci = 0; _ci < 6; _ci++) setDoorVisual(_ci, false, 0); // 进入充电场景合拢车门模型，不响应开门动画
         if (NATIVE && typeof AndroidFilament !== 'undefined') AndroidFilament.enterChargeScene(); // 原生侧压暗 IBL、切纯黑天空、正左侧机位
@@ -8545,6 +8547,7 @@
         }
         if (chargeSpot) chargeSpot.visible = false;
         restoreNormalScene(); // 恢复普通场景背景 / 倒影 / body class
+        try { if (typeof window.__p7ChargeRestoreLinks === 'function') window.__p7ChargeRestoreLinks(); } catch (eCR) { }
         syncVisualDoorsFromState(); // 离开充电场景后按实际车辆门状态同步 3D 车门
         if (doorLinkPriority()) updateDoorLinkView();
         updateChargeInfoModule(); // v1.65：离开充电场景隐藏充电信息
@@ -8580,6 +8583,7 @@
         if (chargeSpot) chargeSpot.visible = false;
         if (manual) chargeSuppressAuto = true; // 手动关闭：本次充电会话（当前连续充电过程）不再自动进入
         restoreNormalScene(preChargeSkyKey); // 恢复进入充电模式前的普通场景
+        try { if (typeof window.__p7ChargeRestoreLinks === 'function') window.__p7ChargeRestoreLinks(); } catch (eCR) { }
         syncVisualDoorsFromState(); // 退出充电模式后按实际车辆门状态同步 3D 车门
         updateChargeInfoModule(); // v1.65：退出充电模式隐藏充电信息
         // 恢复进入充电模式前的镜头位置（退出是明确动作，直接复位；取消未完成的普通归位缓动避免目标打架）
@@ -9905,8 +9909,8 @@
       window.__applyMinimapCamShift = function () { try { applyDrawerCamShift(true); } catch (e) { } };
       function applyDrawerCamShift(force) {
         if (typeof camera === 'undefined' || !camera) return;
-        // 暮光版在 P 档非充电/非胎压占镜/非车内时，由 animate() 按 drawerRatio 连续混合 setViewOffset，避免跳变
-        if (typeof isP !== 'undefined' && isP && !chargeSceneActive && !LENS.inCar && !LENS.anim && !tpmsCameraOwned()) return;
+        // 暮光版在 P 档或收起抽屉的 D/R 档非充电/非胎压占镜/非车内时，由 animate() 统一维护 setViewOffset，避免跳变或覆盖构图偏移
+        if (!chargeSceneActive && !LENS.inCar && !LENS.anim && !tpmsCameraOwned() && ((typeof isP !== 'undefined' && isP) || drawerRatio < 0.02)) return;
         var px = drawerCamShiftTargetPx();
         var el = (typeof renderer !== 'undefined' && renderer && renderer.domElement) ? renderer.domElement : null;
         var w = (el && el.clientWidth > 10) ? el.clientWidth : window.innerWidth;
@@ -13919,6 +13923,8 @@
           if (!window.__p7IsLyricEnabled() && typeof lyricSprite3D !== 'undefined' && lyricSprite3D) {
             lyricSprite3D.visible = false;
           }
+          try { if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.layout === 'function') window.__MINIMAP_VIEW.layout(); } catch (eML) { }
+          try { if (window.__navCard && typeof window.__navCard.layout === 'function') window.__navCard.layout(); } catch (eNL) { }
         }
         var musicBtnEl = document.getElementById('drawerMusicPlayerBtn');
         if (musicBtnEl) {
@@ -14034,9 +14040,14 @@
         var vh = window.innerHeight || 0;
         if (vw < 10 || vh < 10) return;            // 切屏瞬间布局未更新，保持上次值
         var mode = (typeof getScreenMode === 'function') ? getScreenMode() : 'full';
-        var edge = Math.round(vw * (mode === '13' ? 0.055 : 0.036));
-        // 计算左下角快捷栏展开时的右边界，保证 1/3 屏展开也不与右下音乐播放器重叠
-        var qeRight = edge;
+        var edge = 28;
+        try {
+          var rmEl = document.getElementById('rangeModule');
+          var rmR = rmEl ? rmEl.getBoundingClientRect() : null;
+          if (rmR && rmR.left > 4 && rmR.left < vw * 0.25) edge = Math.round(rmR.left);
+        } catch (eRmE) { }
+        // 音乐播放器统一固定在左侧，宽度对齐展开后的左下角快捷栏
+        var qeExpandedW = 0;
         var qeRow = document.getElementById('quickEntryRow');
         if (qeRow) {
           var btns = qeRow.querySelectorAll('.quickEntryBtn');
@@ -14044,14 +14055,12 @@
           var btnW = btns.length ? Math.round(btns[0].getBoundingClientRect().width || 0) : 0;
           if (!(btnW > 20)) btnW = Math.round(vh * (mode === '13' ? 0.056 : 0.07));
           var gap = Math.round(vh * (mode === '13' ? 0.007 : 0.010));
-          qeRight = edge + cnt * btnW + Math.max(0, cnt - 1) * gap;
+          qeExpandedW = cnt * btnW + Math.max(0, cnt - 1) * gap;
         }
-        var baseW = songMetaWidthPx();
-        var maxAvail = Math.max(220, vw - edge - qeRight - 16);
-        var targetW = (mode === '13') ? Math.min(Math.round(vw * 0.46), maxAvail) : Math.min(baseW, maxAvail);
-        meta.style.width = Math.max(220, Math.round(targetW)) + 'px';
-        meta.style.left = 'auto';
-        meta.style.right = edge + 'px';
+        var targetW = Math.min(Math.max(240, vw - edge * 2), Math.max(mode === '13' ? 290 : 340, qeExpandedW));
+        meta.style.width = Math.round(targetW) + 'px';
+        meta.style.left = edge + 'px';
+        meta.style.right = 'auto';
       }
       window.__syncSongMetaX = syncSongMetaX;
       /* ===================== v2.2.25-beta48 ②：右上角入口收纳（状态持久化） ===================== */
@@ -14093,10 +14102,9 @@
         //   底距在 band（屏高 14%）基础上再往下压 5% 屏高：新底距 ≈ 屏高 9%，上边缘 ≈ 屏高 71%，低于调整前的约 70.4%
         var meta = document.getElementById('songMeta');
         if (meta) {
-          meta.style.bottom = Math.max(24, Math.round(band - window.innerHeight * 0.05)) + 'px';
-          // beta18：宽度按分屏模式给像素值，保证全屏与七分屏下卡片等长
-          meta.style.width = songMetaWidthPx() + 'px';
-          syncSongMetaX();   // beta48：宽度/屏宽变化后重算横向居中（含小地图避让）
+          // 垂直位置统一由 horizon.css 管理（位于地图与左下角快捷栏之间）
+          meta.style.bottom = '';
+          syncSongMetaX();
         }
       }
       var freqLastAt = 0; // 上一帧时刻，用于帧率无关的 attack/decay 换算
@@ -14395,6 +14403,19 @@
       var lyricPaused = false;    // 车机暂停中：本地歌词时钟冻结（方案二：播放状态对齐）
       var pausedAtMs = 0;         // 暂停时刻（performance.now），恢复时补回该段时长
       var lastLyricApplied = '';  // 已应用的内容指纹（防重复解析）
+      var lastSongMetaSig = '';   // 音控卡片元数据签名（与歌词 fresh 解耦）
+      function hydrateMediaFromNative() {
+        try {
+          if (window.__lyricData) return;
+          if (window.AndroidMediaBridge && typeof window.AndroidMediaBridge.getLatestMediaJson === 'function') {
+            var raw = window.AndroidMediaBridge.getLatestMediaJson();
+            if (raw && raw.length > 2) {
+              var parsed = JSON.parse(raw);
+              if (parsed && typeof parsed === 'object') window.__lyricData = parsed;
+            }
+          }
+        } catch (eHyd) { /* 桥未就绪或 JSON 异常时等待主动推送 */ }
+      }
       function initLyricPanel() {
         lyricPanel = document.getElementById('lyricPanel');
         lyricMeta = document.getElementById('lyricMeta');
@@ -14406,6 +14427,7 @@
         if (songTitleEl) songTitleEl.textContent = '未播放歌曲';
         if (songArtistEl) songArtistEl.textContent = '----';
         initSongCtrl(); // beta21：绑定音乐控制卡片按钮（上一首/播放暂停/下一首）
+        hydrateMediaFromNative();
         updateLyricPanelVisibility();
         createLyricSprite3D();
         drawLyricSprite3D(); // 初始化即绘制：无数据时不绘制任何内容（v2.0.9 起无占位文案）
@@ -15836,9 +15858,23 @@
         if (Date.now() - lastLyricPoll < 150) return;
         lastLyricPoll = Date.now();
         try {
+          if (!window.__lyricData) hydrateMediaFromNative();
           var d = window.__lyricData;
           if (!d) return;
-          // v2.2.0：15 秒有效期判定（新原生包带 fresh 布尔字段，旧包退化为 ts 时间戳判定）
+          // 播放状态与歌曲信息卡片与歌词有效期解耦：无歌词曲目也正常更新歌名/封面/播放态/进度条
+          if (typeof d.status === 'number' && d.status >= 0) {
+            applyPlayStatus(d.status);
+          } else if (d.src === 'none' || (!d.song && !d.artist)) {
+            cartPlaying = false;
+          }
+          var metaSig = (d.song || '') + '\u0001' + (d.artist || '') + '\u0001' + (d.cover ? String(d.cover.length) : '') + '\u0001' + (d.albumUri || '');
+          if (metaSig !== lastSongMetaSig) {
+            lastSongMetaSig = metaSig;
+            updateSongMeta(d);
+          }
+          songProgressSync(d);   // beta21：进度条（每秒随 pos 推送推进）
+          songSyncPlayIcon(d);   // beta21：播放/暂停图标随 status 切换
+          // v2.2.0：15 秒有效期判定（仅作用于歌词层，不阻断歌曲卡片刷新）
           var hasFreshField = (typeof d.fresh === 'boolean');
           if (hasFreshField && d.fresh) lastLyricFreshAt = Date.now();
           var stale = hasFreshField
@@ -15848,12 +15884,6 @@
             clearLyricOnStale();
             return;
           }
-          // 播放状态变化优先处理（暂停/恢复立即对齐本地歌词时钟）
-          if (typeof d.status === 'number' && d.status >= 0) {
-            applyPlayStatus(d.status);
-          }
-          songProgressSync(d);   // beta21：进度条（每秒随 pos 推送推进）
-          songSyncPlayIcon(d);   // beta21：播放/暂停图标随 status 切换
           var fingerprint = (d.song || '') + '\u0001' + (d.artist || '') + '\u0001' + (d.lyric || '');
           if (fingerprint !== lastLyricApplied) {
             applyLyricData(d);                       // 内容变化：完整解析渲染
@@ -16491,7 +16521,12 @@
             _tDx = _baseDx + (_openDx - _baseDx) * _dr;
             _tDy = _baseDy + (_openDy - _baseDy) * _dr;
           } else {
-            _tDx = -_mmShift * (1 - _dr);
+            var _nKey = 'N' + (_pMode === 'full' ? 'Full' : _pMode);
+            var _nCfg = (typeof DRIVE_CAM_PRESETS !== 'undefined' && DRIVE_CAM_PRESETS[_nKey]) ? DRIVE_CAM_PRESETS[_nKey] : null;
+            var _nBaseDx = (_nCfg ? _nCfg.offX * innerWidth : 0) - _mmShift;
+            var _nBaseDy = _nCfg ? _nCfg.offY * innerHeight : 0;
+            _tDx = _nBaseDx * (1 - _dr);
+            _tDy = _nBaseDy * (1 - _dr);
           }
           if (window._p7OffX === undefined) { window._p7OffX = _tDx; window._p7OffY = _tDy; }
           window._p7OffX += (_tDx - window._p7OffX) * _twAlpha;
@@ -19941,6 +19976,32 @@
             if (LT_BUSY.mm) ltPaint('mm', 'busy');
           }
         }
+        // 进入充电场景时自动挂起 SR 与地图，退出/离开后按进入前状态恢复
+        var chargeSuspendedLinks = null;
+        window.__p7ChargeSuspendLinks = function () {
+          var mv = ltMapApi();
+          if (chargeSuspendedLinks === null) {
+            var wasSrMock = !!(previewSrOn && isOpen && source === 'mock');
+            var wasSr = !!(isOpen || LT_RENDER.sr);
+            var wasMm = !!(LT_RENDER.mm || (mv && typeof mv.state === 'function' && mv.state().on));
+            chargeSuspendedLinks = { sr: wasSr, srMock: wasSrMock, mm: wasMm };
+          }
+          if (previewSrOn && isOpen && source === 'mock') setPreviewSr(false);
+          else if (isOpen || LT_RENDER.sr) ltApply('sr', false);
+          LT_RENDER.sr = false;
+          ltPaint('sr', 'off');
+          if (LT_RENDER.mm || (mv && typeof mv.state === 'function' && mv.state().on)) ltApply('mm', false);
+        };
+        window.__p7ChargeRestoreLinks = function () {
+          if (!chargeSuspendedLinks) return;
+          var saved = chargeSuspendedLinks;
+          chargeSuspendedLinks = null;
+          if (saved.sr) {
+            if (saved.srMock) setPreviewSr(true);
+            else ltApply('sr', true);
+          }
+          if (saved.mm) ltApply('mm', true);
+        };
 
         // beta14：抽屉首页改为「顶部置顶卡片（开源说明 + 关于）+ 分类菜单」结构，这里只做置顶卡片兜底排序
         (function reorderDrawerTop() {
@@ -21589,7 +21650,16 @@
               var qeR = qeEl ? qeEl.getBoundingClientRect() : null;
               if (qeR && qeR.top > top + 80) qeTop = qeR.top;
             } catch (eQe) { }
-            var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - gapY));
+            var bottomLimit = qeTop;
+            if (!(document.body && document.body.classList.contains('music-off'))) {
+              try {
+                var smEl = document.getElementById('songMeta');
+                var smR = smEl ? smEl.getBoundingClientRect() : null;
+                if (smR && smR.height > 10 && smR.top > top + 80) bottomLimit = Math.min(bottomLimit, smR.top);
+                else bottomLimit = Math.min(bottomLimit, qeTop - Math.round(vh * (m === '13' ? 0.088 : 0.098)));
+              } catch (eSm) { }
+            }
+            var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), bottomLimit - top - gapY));
             var maxW = Math.max(200, Math.round(vw - mmLeft * 2));
             var maxImgSide = Math.round(maxW * 1.5);
             var imgSide = Math.min(want, maxImgSide);
@@ -22029,7 +22099,14 @@
                   if (!(top > 0)) top = Math.round(vh * 0.42);
                   var qeTop = vh, qeEl = document.getElementById('quickEntryRow');
                   if (qeEl) { var qeR = qeEl.getBoundingClientRect(); if (qeR && qeR.top > top + 80) qeTop = qeR.top; }
-                  var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - g));
+                  var bottomLimit = qeTop;
+                  if (!(document.body && document.body.classList.contains('music-off'))) {
+                    var smEl = document.getElementById('songMeta');
+                    var smR = smEl ? smEl.getBoundingClientRect() : null;
+                    if (smR && smR.height > 10 && smR.top > top + 80) bottomLimit = Math.min(bottomLimit, smR.top);
+                    else bottomLimit = Math.min(bottomLimit, qeTop - Math.round(vh * (m === '13' ? 0.088 : 0.098)));
+                  }
+                  var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), bottomLimit - top - g));
                   var maxW = Math.max(200, Math.round(vw - mmLeft * 2));
                   var maxImgSide = Math.round(maxW * 1.5);
                   var imgSide = Math.min(want, maxImgSide);
@@ -23197,12 +23274,22 @@
           } catch (eTw) { }
         }
 
-        var idealW = Math.round(Math.max(410, nhRaw * 2.02));
-        // 1/3 屏：未开地图时宽度直接与开地图后的宽度一致，不再过宽
-        var baseW = is13
-          ? Math.min(maxW, Math.max(240, targetMapW || Math.round(vw * 0.43)))
-          : Math.round(Math.min(maxW, Math.max(idealW, vw * 0.28)));
-        var mapW = Math.min(maxW, Math.max(240, targetMapW || baseW));
+        var modeNow = (typeof getScreenMode === 'function') ? getScreenMode() : (is13 ? '13' : (vw >= 1800 ? 'full' : '7'));
+        var isFull = !is13 && (modeNow === 'full' || vw >= 1800);
+        var baseW, mapW;
+        if (is13) {
+          // 1/3 屏：导航卡与地图等宽（开关地图保持一致）
+          baseW = Math.min(maxW, Math.max(240, targetMapW || Math.round(vw * 0.345)));
+          mapW = Math.min(maxW, Math.max(240, targetMapW || baseW));
+        } else if (isFull) {
+          // 全屏：收窄导航卡，开地图时与地图同宽
+          baseW = Math.min(maxW, Math.round(vw * 0.18));
+          mapW = Math.min(baseW, Math.max(320, targetMapW || baseW));
+        } else {
+          // 2/3 屏：收窄导航卡，开地图时与地图同宽
+          baseW = Math.min(maxW, Math.round(vw * 0.25));
+          mapW = Math.min(baseW, Math.max(280, targetMapW || baseW));
+        }
 
         // 开关地图期间保持卡片高度与 --nh 恒定，消除上下跳动与字号闪烁抽搐
         var refW = Math.min(baseW, mapW);
@@ -23216,14 +23303,14 @@
         el.card.style.height = nh.toFixed(1) + 'px';
         el.card.style.setProperty('--nh', nh.toFixed(1) + 'px');
         fitNavDist();
-        fitNavMeta();
+        fitNavMeta(w, nh);
         alignRangeBar();
-        if (w > prevW + 2) {
+        if (Math.abs(w - prevW) > 2) {
           if (el._settleTimer) clearTimeout(el._settleTimer);
           el._settleTimer = setTimeout(function () {
             el._settleTimer = null;
             fitNavDist();
-            fitNavMeta();
+            fitNavMeta(w, nh);
           }, 440);
         }
         // 导航卡开启且小地图展开时，保持小地图紧贴导航卡正下方 gapY 处（与头像到档位间距一致）
@@ -23234,10 +23321,29 @@
               var sr2 = st2.getBoundingClientRect();
               var gapY = (typeof window.__p7MmGapY === 'function') ? window.__p7MmGapY(vh) : Math.max(16, Math.round(vh * 0.018));
               var wantTop = Math.round(top + nh + gapY);
-              if (sr2 && (Math.abs(sr2.top - wantTop) > 2 || Math.abs(sr2.left - left) > 2)) {
+              var encroachSm = false;
+              if (!(document.body && document.body.classList.contains('music-off'))) {
+                var smChk = document.getElementById('songMeta');
+                var smChkR = smChk ? smChk.getBoundingClientRect() : null;
+                if (smChkR && smChkR.height > 10 && sr2 && sr2.bottom > smChkR.top - gapY + 2) encroachSm = true;
+              }
+              if (sr2 && (Math.abs(sr2.top - wantTop) > 2 || Math.abs(sr2.left - left) > 2 || encroachSm)) {
                 if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.layout === 'function') {
                   el._syncingMm = true;
                   try { window.__MINIMAP_VIEW.layout(); } finally { el._syncingMm = false; }
+                  // 地图重算后与地图宽度像素级对齐
+                  if (mmOpen) {
+                    var nw = parseFloat(st2.style.width) || 0;
+                    if (isFinite(nw) && nw >= 240) {
+                      var clampedNw = is13 ? Math.min(maxW, Math.round(nw)) : Math.min(baseW, Math.round(nw));
+                      if (Math.abs(clampedNw - w) > 2) {
+                        w = clampedNw;
+                        el.card.style.width = w.toFixed(1) + 'px';
+                        fitNavDist();
+                        fitNavMeta(w, nh);
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -23290,18 +23396,24 @@
         el.segV.style.fontSize = Math.max(18, curV * ratio).toFixed(1) + 'px';
         el.segU.style.fontSize = Math.max(12, curU * ratio).toFixed(1) + 'px';
       }
-      function fitNavMeta() {
+      function fitNavMeta(targetCardW, nh) {
         if (!el.meta) return;
         el.card.classList.remove('metaCompact');
         el.meta.style.fontSize = '';
-        var cw = el.meta.clientWidth, sw = el.meta.scrollWidth;
-        if (!(cw > 40) || !(sw > cw + 0.5)) return;
+        var padNorm = (nh > 0) ? (nh * 0.28) : 36;
+        var padComp = (nh > 0) ? (nh * 0.17) : 24;
+        var availNorm = (targetCardW > 80) ? Math.min(el.meta.clientWidth || targetCardW, targetCardW - padNorm - 2) : el.meta.clientWidth;
+        if (!(availNorm > 40) || !(el.meta.scrollWidth > availNorm + 0.5)) return;
         el.card.classList.add('metaCompact');
-        cw = el.meta.clientWidth; sw = el.meta.scrollWidth;
-        if (!(sw > cw + 0.5)) return;
+        var availComp = (targetCardW > 80) ? Math.min(el.meta.clientWidth || targetCardW, targetCardW - padComp - 2) : el.meta.clientWidth;
+        if (!(availComp > 40) || !(el.meta.scrollWidth > availComp + 0.5)) return;
         var cur = parseFloat(window.getComputedStyle(el.meta).fontSize) || 16;
-        var next = Math.max(12, cur * (cw / sw) * 0.985);
+        var next = Math.max(11, cur * (availComp / el.meta.scrollWidth) * 0.96);
         el.meta.style.fontSize = next.toFixed(2) + 'px';
+        if (el.meta.scrollWidth > availComp + 0.5) {
+          var next2 = Math.max(10.5, next * (availComp / el.meta.scrollWidth) * 0.97);
+          el.meta.style.fontSize = next2.toFixed(2) + 'px';
+        }
       }
 
       /* ----- 文本格式化 ----- */

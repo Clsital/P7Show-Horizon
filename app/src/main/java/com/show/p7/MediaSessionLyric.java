@@ -219,10 +219,12 @@ public final class MediaSessionLyric {
         }
     }
 
-    /** 会话挑选（文档 §9.9）：state==3 且位置在推进 > 首个 state==3 > 首个有状态会话 */
+    /** 会话挑选（文档 §9.9）：state==3 且位置在推进 > state==3 且有歌名 > 首个 state==3 > state==2 且有歌名 > 首个有状态会话 */
     private MediaController pickSession(List<MediaController> sessions) {
         MediaController advancing = null;
+        MediaController playingWithTitle = null;
         MediaController playing = null;
+        MediaController pausedWithTitle = null;
         MediaController firstWithState = null;
         for (int i = 0; i < sessions.size(); i++) {
             MediaController c = sessions.get(i);
@@ -231,13 +233,23 @@ public final class MediaSessionLyric {
             try { ps = c.getPlaybackState(); } catch (Throwable ignore) { continue; }
             if (ps == null || ps.getState() == PlaybackState.STATE_NONE) continue;
             if (firstWithState == null) firstWithState = c;
+            boolean hasTitle = false;
+            try {
+                MediaMetadata m = c.getMetadata();
+                hasTitle = m != null && safeString(m, MediaMetadata.METADATA_KEY_TITLE).length() > 0;
+            } catch (Throwable ignore) { hasTitle = false; }
             if (ps.getState() == PlaybackState.STATE_PLAYING) {
                 if (playing == null) playing = c;
+                if (hasTitle && playingWithTitle == null) playingWithTitle = c;
                 if (advancing == null && positionAdvancing(c, ps)) advancing = c;
+            } else if (ps.getState() == PlaybackState.STATE_PAUSED) {
+                if (hasTitle && pausedWithTitle == null) pausedWithTitle = c;
             }
         }
         if (advancing != null) return advancing;
+        if (playingWithTitle != null) return playingWithTitle;
         if (playing != null) return playing;
+        if (pausedWithTitle != null) return pausedWithTitle;
         return firstWithState;
     }
 

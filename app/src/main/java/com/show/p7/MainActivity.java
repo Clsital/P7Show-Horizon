@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
     private static final long LYRIC_RECONNECT_DELAY_MS = 3000L; // XuiService 兜底通道连接失败重试间隔
     /** 去重键未变化时的强制心跳下发周期（文档 §9.5：避免前端长时间收不到新包而误判失效）；
      *  与 15 秒有效期对齐，保证前端始终拿到在有效期内的数据。 */
-    private static final long LYRIC_HEARTBEAT_MS = 15000L;
+    private static final long LYRIC_HEARTBEAT_MS = 5000L;
     /** 通知使用权未授予时的日志节流间隔，避免 400ms 一拍刷屏 */
     private static final long LYRIC_WARN_THROTTLE_MS = 60000L;
 
@@ -181,8 +181,23 @@ public class MainActivity extends Activity {
     private final MediaSessionLyric msLyric = new MediaSessionLyric();
     /** MediaSession 通道的下发去重键（cur+next+播放态+歌名+歌手+时长+封面长度），换行才下发 */
     private volatile String lastMsPushKey = "";
-    /** MediaSession 通道上次下发时刻（elapsedRealtime），用于 15s 心跳 */
+    /** MediaSession 通道上次下发时刻（elapsedRealtime），用于 5s 心跳 */
     private volatile long lastMsPushAt = 0L;
+    /** 最近一次推送给前端的媒体 JSON 与 JS 语句，供页面加载完成/JS 主动拉取回放 */
+    private volatile String lastLyricJson = null;
+    private volatile String lastLyricJs = null;
+    /** XuiService 播放态探测重连节流时刻 */
+    private volatile long lastXuiProbeAt = 0L;
+
+    /** 清空歌词/媒体下发去重键，确保下一次轮询立即推送最新状态 */
+    private void resetLyricDedup() {
+        lastMsPushKey = "";
+        lastMsPushAt = 0L;
+        lastLyricKey = "";
+        lastLyricPos = Long.MIN_VALUE;
+        lastPlayStatus = -1;
+        lastLyricPushMs = 0L;
+    }
     /** 通知使用权缺失日志节流时刻 */
     private volatile long lastNotifWarnAt = 0L;
     /** 主通道上/下线的边界状态：仅用于"状态变化才打日志"，避免 400ms 节拍刷屏 */
@@ -587,6 +602,13 @@ public class MainActivity extends Activity {
             return sb.toString();
         }
 
+        /** 获取最近一次推送的媒体状态 JSON（供前端启动/重载时立即回放，避免等待下一拍推送） */
+        @JavascriptInterface
+        public String getLatestMediaJson() {
+            String j = lastLyricJson;
+            return j != null ? j : "";
+        }
+
         @JavascriptInterface
         public String mediaControl(int cmd) {
             try {
@@ -594,7 +616,9 @@ public class MainActivity extends Activity {
                         && cmd != CMD_STOP && cmd != CMD_START) {
                     return "{\"ok\":false,\"cmd\":" + cmd + ",\"msg\":\"unsupported cmd\"}";
                 }
-                return playbackControlInternal(cmd, 0);
+                String res = playbackControlInternal(cmd, 0);
+                resetLyricDedup();
+                return res;
             } catch (Throwable t) {
                 return "{\"ok\":false,\"cmd\":" + cmd + ",\"msg\":" + jsString(String.valueOf(t.getMessage())) + "}";
             }
@@ -604,7 +628,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String mediaControlEx(int cmd, int extra) {
             try {
-                return playbackControlInternal(cmd, extra);
+                String res = playbackControlInternal(cmd, extra);
+                resetLyricDedup();
+                return res;
             } catch (Throwable t) {
                 return "{\"ok\":false,\"cmd\":" + cmd + ",\"msg\":" + jsString(String.valueOf(t.getMessage())) + "}";
             }
@@ -626,6 +652,7 @@ public class MainActivity extends Activity {
                     return "{\"ok\":false,\"key\":" + code + ",\"msg\":\"adb not connected\"}";
                 }
                 String r = adbClient.execShell("input keyevent " + code);
+                resetLyricDedup();
                 return "{\"ok\":true,\"key\":" + code + ",\"raw\":" + jsString(r == null ? "" : r) + "}";
             } catch (Throwable t) {
                 return "{\"ok\":false,\"key\":" + code + ",\"msg\":" + jsString(String.valueOf(t.getMessage())) + "}";
@@ -646,6 +673,7 @@ public class MainActivity extends Activity {
                 am.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0));
                 am.dispatchMediaKeyEvent(new KeyEvent(now, now + 1, KeyEvent.ACTION_UP, code, 0));
                 Log.i(TAG, "Media: dispatchMediaKeyEvent code=" + code);
+                resetLyricDedup();
                 return "{\"ok\":true,\"key\":" + code + ",\"via\":\"dispatch\"}";
             } catch (Throwable t) {
                 Log.w(TAG, "Media: dispatchMediaKeyEvent failed: " + t.getMessage());
@@ -706,7 +734,9 @@ public class MainActivity extends Activity {
                 if (code < T_AVRCP_BASE || code > T_AVRCP_BASE + 3) {
                     return "{\"ok\":false,\"avrcp\":" + code + ",\"msg\":\"unsupported code\"}";
                 }
-                return avrcpInternal(code);
+                String res = avrcpInternal(code);
+                resetLyricDedup();
+                return res;
             } catch (Throwable t) {
                 return "{\"ok\":false,\"avrcp\":" + code + ",\"msg\":" + jsString(String.valueOf(t.getMessage())) + "}";
             }
@@ -850,6 +880,15 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                // 页面加载完成后重置媒体去重并立即回放缓存快照，避免首拍推送丢失
+                resetLyricDedup();
+                String replay = lastLyricJs;
+                if (replay != null && view != null) {
+                    try {
+                        view.evaluateJavascript(replay, null);
+                    } catch (Exception ignore) {
+                    }
+                }
                 // 页面加载完成后尝试启动麦克风采集（需 RECORD_AUDIO 已授权）
                 startMicCaptureIfPermitted();
             }
@@ -1874,6 +1913,19 @@ public class MainActivity extends Activity {
             }
             return false;
         }
+        // 避免其他应用或重启前的暂停态 MediaSession 遮蔽小鹏原生正在播放的歌曲
+        if (!msLyric.playing) {
+            IBinder mc = mediaCenterBinder;
+            long nowProbe = SystemClock.elapsedRealtime();
+            if (mc == null && nowProbe - lastXuiProbeAt >= LYRIC_RECONNECT_DELAY_MS) {
+                lastXuiProbeAt = nowProbe;
+                mc = connectMediaCenter();
+                if (mc != null) mediaCenterBinder = mc;
+            }
+            if (mc != null && fetchPlayStatus(mc) == 0) {
+                return false;
+            }
+        }
         String coverKey = (msLyric.albumArt == null) ? "0" : String.valueOf(msLyric.albumArt.getGenerationId());
         // beta26：总时长兜底（部分播放器不上报 METADATA_KEY_DURATION，回落到 transact(20) 索引 1 的值）
         long msDurMs = msLyric.durMs > 0 ? msLyric.durMs : lastDurFromPositionMs;
@@ -1938,7 +1990,7 @@ public class MainActivity extends Activity {
         boolean lyricChanged = !key.equals(lastLyricKey);
         long nowMs = System.currentTimeMillis();
         boolean posDrifted = (pos >= 0) && (Math.abs(pos - lastLyricPos) >= 1000L);
-        boolean timeElapsed = (pos >= 0) && (nowMs - lastLyricPushMs >= 1000L);
+        boolean timeElapsed = (pos >= 0 && nowMs - lastLyricPushMs >= 1000L) || (nowMs - lastLyricPushMs >= LYRIC_HEARTBEAT_MS);
         boolean statusChanged = (status >= 0) && (status != lastPlayStatus);
         if (lyricChanged || posDrifted || timeElapsed || statusChanged) {
             lastLyricKey = key;
@@ -2014,6 +2066,7 @@ public class MainActivity extends Activity {
     /** 启动歌词轮询线程（幂等） */
     private void startLyricPolling() {
         if (lyricRunning) return;
+        resetLyricDedup();
         lyricRunning = true;
         lyricThread = new Thread(new Runnable() {
             @Override
@@ -2048,7 +2101,7 @@ public class MainActivity extends Activity {
                                final double progress) {
         final WebView wv = webView;
         if (wv == null) return;
-        final String js = "window.__lyricData={song:" + jsString(song == null ? "" : song)
+        final String json = "{song:" + jsString(song == null ? "" : song)
                 + ",artist:" + jsString(artist == null ? "" : artist)
                 + ",lyric:" + (lyric == null ? "null" : jsString(lyric))
                 + ",pos:" + pos
@@ -2063,7 +2116,10 @@ public class MainActivity extends Activity {
                 + ",src:" + jsString(src == null ? "" : src)       // v2.2.0：数据来源
                 + ",progress:" + (progress < 0 ? "-1" : String.format(Locale.US, "%.3f", progress)) // v2.2.0：0~1，-1 未知
                 + ",dbg:" + jsString(dbg == null ? "" : dbg)
-                + ",ts:" + System.currentTimeMillis() + "};";
+                + ",ts:" + System.currentTimeMillis() + "}";
+        final String js = "window.__lyricData=" + json + ";";
+        lastLyricJson = json;
+        lastLyricJs = js;
         wv.post(new Runnable() {
             @Override
             public void run() {
