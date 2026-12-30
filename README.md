@@ -166,7 +166,7 @@ P7Show-Horizon/
 
 ---
 
-## 开源协议（AGPLv3）与防二道贩子声明
+## 开源协议（AGPLv3）与声明
 
 1. **双重开源协议约束**：
    - **上游基础项目**：`P7Show` 原始部分继续受根目录 [**LICENSE**](LICENSE)（Copyright © `Hades-Heyds`）保护与约束，禁止未经授权的商业用途与二次倒卖。
