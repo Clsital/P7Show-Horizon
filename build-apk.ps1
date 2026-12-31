@@ -1,3 +1,4 @@
+param([string]$OutDir = '')
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -11,8 +12,18 @@ try {
     $signedApk = 'app\build\outputs\apk\release\app-release.apk'
     $srcApk = if (Test-Path $signedApk) { $signedApk } elseif (Test-Path $unsignedApk) { $unsignedApk } else { throw 'Release APK not found' }
 
-    New-Item -ItemType Directory -Force -Path dist | Out-Null
-    $outApk = 'dist\P7Show-Horizon-2.4.1.apk'
+    $apkName = 'P7Show-Horizon-2.4.1.apk'
+    if ([string]::IsNullOrWhiteSpace($OutDir)) {
+        $localOutFile = Join-Path $PSScriptRoot 'apk-out.local'
+        if (Test-Path -LiteralPath $localOutFile) {
+            $firstLine = Get-Content -LiteralPath $localOutFile -Encoding UTF8 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+            if ($firstLine) { $OutDir = $firstLine.Trim() }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($OutDir)) { $OutDir = 'dist' }
+
+    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+    $outApk = Join-Path $OutDir $apkName
     Copy-Item -LiteralPath $srcApk -Destination $outApk -Force
 
     if ($env:JAVA_HOME -and $env:ANDROID_HOME -and (Test-Path "$env:ANDROID_HOME\build-tools")) {

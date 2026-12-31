@@ -231,6 +231,12 @@
         <button class="btn" data-theme="day">车机白天</button>
         <button class="btn" data-theme="night">车机黑夜</button>
       </div>
+      <div class="btn-row c1" id="immersiveSbRow">
+        <button class="btn active" id="immersiveSbBtn">沉浸式状态栏：开</button>
+      </div>
+      <div class="btn-row c1">
+        <button class="btn" id="quickPosBtn">快捷按钮位置：左下角</button>
+      </div>
       <div class="btn-row c3" id="turnBtns">
         <button class="btn" data-turn="left">左转灯</button>
         <button class="btn" data-turn="right">右转灯</button>
@@ -501,6 +507,8 @@ function waitCarReady() {
       syncSkyHighlight();
       syncWheelHighlight();
       syncMusicBtn();
+      syncImmersiveSbBtn();
+      syncQuickPosBtn();
       syncDoorBtns();
       syncSimBtns();
       syncAdasBridgeMock();
@@ -536,6 +544,7 @@ document.getElementById('sizeBtns').addEventListener('click', e => {
   vp = { w: +btn.dataset.w, h: +btn.dataset.h, name: btn.dataset.name };
   layoutViewport();
   setTimeout(syncCamSliders, 120);
+  setTimeout(syncImmersiveSbBtn, 120);
 });
 
 // Avatar safe-zone reference toggle
@@ -855,6 +864,40 @@ function syncAdasBridgeMock() {
     }
   };
 }
+function syncImmersiveSbBtn() {
+  const w = fw(), b = document.getElementById('immersiveSbBtn'), row = document.getElementById('immersiveSbRow');
+  const isFull = vp && vp.w >= 2000;
+  const avail = !isFull && !(w && typeof w.__isStatusBarSwitchAvailable === 'function' && !w.__isStatusBarSwitchAvailable());
+  if (row) row.style.display = avail ? '' : 'none';
+  if (!w || !b || typeof w.__isImmersiveStatusBar !== 'function') return;
+  const on = !!w.__isImmersiveStatusBar();
+  b.classList.toggle('active', on);
+  b.textContent = on ? '沉浸式状态栏：开' : '沉浸式状态栏：关';
+}
+function syncQuickPosBtn() {
+  const w = fw(), b = document.getElementById('quickPosBtn');
+  if (!w || !b || typeof w.__getQuickEntryPos !== 'function') return;
+  const pos = w.__getQuickEntryPos();
+  const isTr = pos === 'tr';
+  b.classList.toggle('active', isTr);
+  b.textContent = isTr ? '快捷按钮位置：右上角' : '快捷按钮位置：左下角';
+}
+document.getElementById('quickPosBtn').addEventListener('click', () => {
+  const w = fw();
+  if (!w || typeof w.__setQuickEntryPos !== 'function') { toast('快捷按钮位置接口未就绪'); return; }
+  const next = (w.__getQuickEntryPos && w.__getQuickEntryPos() === 'tr') ? 'bl' : 'tr';
+  w.__setQuickEntryPos(next);
+  syncQuickPosBtn();
+  toast(next === 'tr' ? '快捷按钮已移至右上角竖排' : '快捷按钮已移至左下角横排');
+});
+document.getElementById('immersiveSbBtn').addEventListener('click', () => {
+  const w = fw();
+  if (!w || typeof w.__setImmersiveStatusBar !== 'function') { toast('状态栏开关接口未就绪'); return; }
+  const next = !w.__isImmersiveStatusBar();
+  w.__setImmersiveStatusBar(next);
+  syncImmersiveSbBtn();
+  toast(next ? '沉浸式状态栏已开启' : '已关闭沉浸式状态栏（预览黑/白边）');
+});
 document.getElementById('carThemeBtns').addEventListener('click', e => {
   const btn = e.target.closest('button[data-theme]');
   if (!btn) return;

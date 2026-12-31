@@ -3248,6 +3248,7 @@
 <link rel="stylesheet" href="horizon.css">
 </head>
 <body>
+  <div id="p7StatusBarMock" aria-hidden="true"></div>
   <div id="container"></div>
   <div id="status">正在加载模型…</div>
 
@@ -3554,7 +3555,7 @@
         </button>
         <button id="drawerUiMenuBtn" class="drawerMenuItem" type="button">
           <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 9h4M7 12h7"/></svg></span>
-          <span class="drawerItemText"><span class="drawerItemTitle">界面元素</span><span class="drawerItemSub">歌词 · 频谱 · 光晕</span></span>
+          <span class="drawerItemText"><span class="drawerItemTitle">界面元素</span><span class="drawerItemSub">状态栏 · 快捷按钮 · 歌词 · 频谱</span></span>
           <span class="drawerItemArrow">›</span>
         </button>
         <button id="drawerPreviewMenuBtn" class="drawerMenuItem" type="button">
@@ -3880,6 +3881,18 @@
         <div class="drawerPageTitle">界面元素</div>
       </div>
       <div id="uiPageBody">
+        <div class="drawerGroup" id="drawerStatusBarGroup">
+          <div class="drawerGroupTitle">状态栏</div>
+          <button id="drawerImmersiveStatusBarBtn" class="skyBtn on" type="button">沉浸式状态栏：开</button>
+          <div style="margin-top:calc(var(--u)*0.45);font-size:calc(var(--u)*0.78);line-height:1.35;opacity:0.66;">关闭后顶部覆盖 90px 状态栏遮罩（车机黑夜为黑边、白天为白边，不挤压画面），仅 1/3 与 2/3 分屏生效，全屏始终沉浸</div>
+        </div>
+        <div class="drawerGroup" id="drawerQuickPosGroup">
+          <div class="drawerGroupTitle">快捷按钮位置</div>
+          <div style="display:flex;gap:calc(var(--u)*0.65);">
+            <button id="drawerQuickPosBlBtn" class="skyBtn on" type="button" style="flex:1 1 0;">左下角</button>
+            <button id="drawerQuickPosTrBtn" class="skyBtn" type="button" style="flex:1 1 0;">右上角</button>
+          </div>
+        </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">音乐播放器</div>
           <button id="drawerMusicPlayerBtn" class="skyBtn on" type="button">音乐播放器：开</button>
@@ -6617,8 +6630,74 @@
         var k = readCarNightMode() ? 'night' : 'daylight';
         if (k !== currentSkyKey) switchSky(k);
       }
+      var IMMERSIVE_SB_MEM_KEY = 'p7showImmersiveStatusBarV1';
+      var NON_IMMERSIVE_BAR_PX = 90;
+      var immersiveStatusBarOn = true;
+      function hasNativeImmersiveStatusBarBridge() {
+        return !!(window.AndroidAudioBridge && typeof window.AndroidAudioBridge.setImmersiveStatusBar === 'function');
+      }
+      function isStatusBarSwitchAvailable() {
+        if (typeof getScreenMode !== 'function') return true;
+        return getScreenMode() !== 'full';
+      }
+      function isEffectiveImmersiveStatusBar() {
+        return immersiveStatusBarOn || !isStatusBarSwitchAvailable();
+      }
+      function syncImmersiveStatusBarState(pushNative) {
+        var isNight = readCarNightMode();
+        var nativeMode = hasNativeImmersiveStatusBarBridge();
+        var avail = isStatusBarSwitchAvailable();
+        var effImm = isEffectiveImmersiveStatusBar();
+        var grpSb = document.getElementById('drawerStatusBarGroup');
+        if (grpSb) grpSb.style.display = avail ? '' : 'none';
+        if (document.body) {
+          document.body.classList.toggle('car-night', isNight);
+          document.body.classList.toggle('sb-non-immersive', !effImm);
+          document.body.classList.toggle('sb-web-preview', !effImm && !nativeMode);
+        }
+        if (!nativeMode) {
+          try { document.documentElement.style.setProperty('--sb-mock-h', NON_IMMERSIVE_BAR_PX + 'px'); } catch (eSbCss) { }
+        }
+        var btnSb = document.getElementById('drawerImmersiveStatusBarBtn');
+        if (btnSb) {
+          btnSb.textContent = immersiveStatusBarOn ? '沉浸式状态栏：开' : '沉浸式状态栏：关';
+          btnSb.classList.toggle('on', !!immersiveStatusBarOn);
+        }
+        if (pushNative && nativeMode) {
+          try { window.AndroidAudioBridge.setImmersiveStatusBar(!!immersiveStatusBarOn); } catch (eSbNat) { }
+        }
+      }
+      window.__isStatusBarSwitchAvailable = isStatusBarSwitchAvailable;
+      window.__setImmersiveStatusBar = function (on) {
+        immersiveStatusBarOn = !!on;
+        try { localStorage.setItem(IMMERSIVE_SB_MEM_KEY, immersiveStatusBarOn ? '1' : '0'); } catch (eSbS) { }
+        syncImmersiveStatusBarState(true);
+      };
+      window.__isImmersiveStatusBar = function () {
+        return !!immersiveStatusBarOn;
+      };
+      (function initImmersiveStatusBar() {
+        try {
+          var savedSb = localStorage.getItem(IMMERSIVE_SB_MEM_KEY);
+          if (savedSb === '0') immersiveStatusBarOn = false;
+          else if (savedSb === '1') immersiveStatusBarOn = true;
+          else if (window.AndroidAudioBridge && typeof window.AndroidAudioBridge.isImmersiveStatusBar === 'function') {
+            immersiveStatusBarOn = !!window.AndroidAudioBridge.isImmersiveStatusBar();
+          }
+        } catch (eSbI) { }
+        syncImmersiveStatusBarState(true);
+        var btnSbEl = document.getElementById('drawerImmersiveStatusBarBtn');
+        if (btnSbEl) {
+          btnSbEl.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            window.__setImmersiveStatusBar(!immersiveStatusBarOn);
+            resetTimer(); showBtns();
+          });
+        }
+      })();
       window.__onCarNightModeChanged = function (isNight) {
         window.__carNightMode = !!isNight;
+        syncImmersiveStatusBarState(false);
         if (carThemeSyncOn) syncSceneByCarTheme();
       };
       function syncSceneByTime(skipFetch) {
@@ -13474,6 +13553,24 @@
             if (!rec) {
               var mat = (typeof src.clone === 'function') ? src.clone() : src;
               var base = (mat.emissiveIntensity === undefined || mat.emissiveIntensity === null) ? 1 : mat.emissiveIntensity;
+              if (mn === 'LGT_TURN_FRONT_AMBER_ON') {
+                // 统一转向灯为纯正黄色：前转向灯无熏黑罩且面积大，降强度至 8.5 防止 Bloom 过曝发白/泛绿
+                base = 8.5;
+                if (mat.emissive && typeof mat.emissive.setRGB === 'function') {
+                  mat.emissive.setRGB(1.0, 0.48, 0.008);
+                }
+              } else if (mn === 'LGT_TURN_MIRROR_AMBER_ON') {
+                // 后视镜外侧有 40% 熏黑玻璃罩(zcccglass50)，提高强度与绿通道补偿，避免偏暗偏橙
+                base = 12.0;
+                if (mat.emissive && typeof mat.emissive.setRGB === 'function') {
+                  mat.emissive.setRGB(1.0, 0.58, 0.008);
+                }
+              } else if (mn === 'LGT_TURN_REAR_AMBER_ON') {
+                base = 9.0;
+                if (mat.emissive && typeof mat.emissive.setRGB === 'function') {
+                  mat.emissive.setRGB(1.0, 0.50, 0.008);
+                }
+              }
               var baseColor = (mat.color && typeof mat.color.clone === 'function') ? mat.color.clone() : null;
               rec = matMap[key] = { mat: mat, base: base, baseColor: baseColor, glow: [] };
               lampRecs[g].push(rec);
@@ -15219,6 +15316,31 @@
           applyQuickEntryOpen(!quickEntryOpen, true);
         });
       })();
+      var QUICK_ENTRY_POS_KEY = 'p7showQuickEntryPosV1';
+      var quickEntryPos = 'bl';
+      try { if (localStorage.getItem(QUICK_ENTRY_POS_KEY) === 'tr') quickEntryPos = 'tr'; } catch (eQp0) { quickEntryPos = 'bl'; }
+      function applyQuickEntryPos(pos, persist) {
+        quickEntryPos = (pos === 'tr') ? 'tr' : 'bl';
+        if (document.body) document.body.classList.toggle('qe-pos-tr', quickEntryPos === 'tr');
+        var blBtn = document.getElementById('drawerQuickPosBlBtn');
+        var trBtn = document.getElementById('drawerQuickPosTrBtn');
+        if (blBtn) blBtn.classList.toggle('on', quickEntryPos === 'bl');
+        if (trBtn) trBtn.classList.toggle('on', quickEntryPos === 'tr');
+        if (persist) { try { localStorage.setItem(QUICK_ENTRY_POS_KEY, quickEntryPos); } catch (eQpS) { } }
+        try { if (typeof syncSongMetaX === 'function') syncSongMetaX(); } catch (eQpSm) { }
+        try { if (typeof layoutFixedLyricPanel === 'function') layoutFixedLyricPanel(true); } catch (eQpLy) { }
+        try { if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.layout === 'function') window.__MINIMAP_VIEW.layout(); } catch (eQpMm) { }
+        try { if (window.__navCard && typeof window.__navCard.layout === 'function') window.__navCard.layout(); } catch (eQpNc) { }
+      }
+      window.__setQuickEntryPos = function (p) { applyQuickEntryPos(p, true); return quickEntryPos; };
+      window.__getQuickEntryPos = function () { return quickEntryPos; };
+      (function quickEntryPosBind() {
+        var blBtn = document.getElementById('drawerQuickPosBlBtn');
+        var trBtn = document.getElementById('drawerQuickPosTrBtn');
+        if (blBtn) blBtn.addEventListener('click', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); applyQuickEntryPos('bl', true); resetTimer(); showBtns(); });
+        if (trBtn) trBtn.addEventListener('click', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); applyQuickEntryPos('tr', true); resetTimer(); showBtns(); });
+        applyQuickEntryPos(quickEntryPos, false);
+      })();
       function sizeFreqCanvas() {
         if (!freqCanvas) return;
         var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -16182,6 +16304,17 @@
         } catch (eRmLyr) { }
         var right7 = Math.round(iw - Math.max(28, iw * 0.025));
         var rightFull = Math.round(iw - Math.max(48, iw * 0.04));
+        if (document.body && document.body.classList.contains('qe-pos-tr')) {
+          try {
+            var qeElL = document.getElementById('quickEntryRow');
+            var qeRL = qeElL ? qeElL.getBoundingClientRect() : null;
+            if (qeRL && qeRL.width > 10 && qeRL.left > iw * 0.4) {
+              var qeLim = Math.round(qeRL.left - Math.max(12, iw * 0.015));
+              if (qeLim < right7) right7 = qeLim;
+              if (qeLim < rightFull) rightFull = qeLim;
+            }
+          } catch (eQeLyr) { }
+        }
         /* beta40 r2：三分屏歌词模块上边缘对齐时速模块下边缘（gearSpeedWrap，缺失回退 rangeModule） */
         var speedBottom = 0;
         try {
@@ -17772,6 +17905,7 @@
         // 顶栏/歌词等仍用 stdW 基准，不受影响；仅 --u(抽屉元素)按此口径写入。
         var uiW = (mode === 'full') ? iw : stdW;
         try { document.documentElement.style.setProperty('--u', (uiW / 100).toFixed(3) + 'px'); } catch (eU) { }
+        try { syncImmersiveStatusBarState(false); } catch (eSbSync) { }
         var sbPx = 32; // 兜底：桥调用失败或返回 0 时取 32px（物理像素）
         try {
           if (window.AndroidAudioBridge && typeof window.AndroidAudioBridge.getStatusBarHeight === 'function') {
@@ -22886,11 +23020,13 @@
             if (!(top > 0)) top = Math.round(vh * 0.42);
 
             var qeTop = vh;
-            try {
-              var qeEl = document.getElementById('quickEntryRow');
-              var qeR = qeEl ? qeEl.getBoundingClientRect() : null;
-              if (qeR && qeR.top > top + 80) qeTop = qeR.top;
-            } catch (eQe) { }
+            if (!(document.body && document.body.classList.contains('qe-pos-tr'))) {
+              try {
+                var qeEl = document.getElementById('quickEntryRow');
+                var qeR = qeEl ? qeEl.getBoundingClientRect() : null;
+                if (qeR && qeR.top > top + 80) qeTop = qeR.top;
+              } catch (eQe) { }
+            }
             var bottomLimit = qeTop;
             if (!(document.body && document.body.classList.contains('music-off'))) {
               try {
@@ -23338,8 +23474,11 @@
                   }
                   if (!(top > 0) && elClock) { var cr = elClock.getBoundingClientRect(); if (cr && cr.bottom > 0) top = Math.round(cr.bottom + g); }
                   if (!(top > 0)) top = Math.round(vh * 0.42);
-                  var qeTop = vh, qeEl = document.getElementById('quickEntryRow');
-                  if (qeEl) { var qeR = qeEl.getBoundingClientRect(); if (qeR && qeR.top > top + 80) qeTop = qeR.top; }
+                  var qeTop = vh;
+                  if (!(document.body && document.body.classList.contains('qe-pos-tr'))) {
+                    var qeEl = document.getElementById('quickEntryRow');
+                    if (qeEl) { var qeR = qeEl.getBoundingClientRect(); if (qeR && qeR.top > top + 80) qeTop = qeR.top; }
+                  }
                   var bottomLimit = qeTop;
                   if (!(document.body && document.body.classList.contains('music-off'))) {
                     var smEl = document.getElementById('songMeta');

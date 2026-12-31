@@ -14,6 +14,7 @@ dist/
 
 # Local config & signing material (NEVER commit!)
 local.properties
+apk-out.local
 signing.properties
 /signing/
 *.jks

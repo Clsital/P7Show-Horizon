@@ -10,9 +10,9 @@
 | :--- | :--- |
 | **上游基线** | `Hades-Heyds/P7Show` `v2.3.1`（`bc72f0f`），并跟进 `v2.4.0` 事件触发架构；100% 保留原生 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制与外观定制能力 |
 | **主仓库** | `https://github.com/Clsital/P7Show-Horizon.git`（`main` 分支） |
-| **包名与版本** | 包名沿用 `com.xpeng.p7show`，桌面名称 `P7 SHOW`，`versionName "2.4.1"`，`versionCode 456` |
-| **最新已发布 APK** | `v2.4.0`（`P7Show-Horizon-2.4.0.apk`，`82,036,239` 字节） |
-| **v2.4.0 APK SHA-256** | `8A6A739A973F3282839A8FEF98D2FAE313A2F906033FF45900AA350D8E931AED` |
+| **包名与版本** | 包名沿用 `com.xpeng.p7show`，桌面名称 `P7 SHOW`，`versionName "2.4.1"`，`versionCode 460` |
+| **最新已发布 APK** | `v2.4.1`（`P7Show-Horizon-2.4.1.apk`，`82,042,075` 字节） |
+| **v2.4.1 APK SHA-256** | `D6E69A6A3D3D10F8C719A8F2281EF16F11C45C9424C5FB99D54F2DAEF7A69D24` |
 | **签名证书 SHA-256** | `7cbf9164ee3b8c6325d189a319e822a9ab81de3a61fb9501af9e26ed73b0f55a`（v2/v3 签名，与 `MainActivity.java` 内 `OFFICIAL_SIGN_SHA256` 完全一致） |
 | **适配屏幕比例** | 1/3 分屏（`800 × 990`）、2/3 分屏（`1440 × 990`）、全屏（`2400 × 1200`） |
 | **兼容性红线** | 车机老版本 WebView（Chromium ~83–98）：`index.html` 保持 **ES5** 语法、避免 CSS `inset` 简写、避免未判空的 `roundRect` / `ctx.filter`；Three.js `r148`（`THREE.sRGBEncoding`） |
@@ -177,7 +177,8 @@
 | `531a343` | 2026-12-30 | 代码全面审查 10 项修复（JSON 回放、歌词/卡片解耦、充电隐藏 `#navCard`、Manifest `<queries>`、MediaSession 回落、大灯异步探测、多材质安全写回、资源回收、`inset` 兼容替换等） |
 | `c46cb9b` | 2026-12-30 | **正式版 `v2.4.0`**：新增开源 Shell 端事件触发代理（`caragent/`）、行车车门兜底、SR/地图开关持久化与重启恢复、场景随车机日夜/漆面金属度粗糙度拉条/车牌多色与手动亮度、E 版 NGP 判定与事件通道诊断、前/后光剑切分及前灯组 `0/1/2/3` 精确规则（含前杠近光灯组归位）、转向灯 `520ms` 均匀节奏、充电三态与充电完成汇总（拔枪退出）、全屏默认视角与 `fov 28°`、调试台新增 FOV/灯组/充电模拟 |
 | `9f625c0` | 2026-12-30 | 新增 `README.md` 8 张 2/3 分屏月光银展示截图与 `AGPLv3` 防二道贩子声明（`LICENSE-HORIZON-AGPLv3.txt`） |
-| *本轮提交* | 2026-12-31 | **正式版 `v2.4.1`**：实车严格审查 8 项修复（脉冲转向灯前光剑防抖保持、`bodyshell_mesh` 残余灯带/Bloom 静默、旧版 `p7car.sh` 与事件代理竞态消除、代理版本精确校验、`caragent` 并发/时间戳/事件合并加固、`bridgeAge` 修复、多材质数组写回、死代码清理与充电预览文案） |
+| `e9c5e94` | 2026-12-31 | `v2.4.1` 实车审查 8 项修复（脉冲转向灯前光剑防抖保持、`bodyshell_mesh` 残余灯带/Bloom 静默、旧版 `p7car.sh` 与事件代理竞态消除、代理版本精确校验、`caragent` 并发/时间戳/事件合并加固、`bridgeAge` 修复、多材质数组写回、死代码清理与充电预览文案） |
+| *本轮提交* | 2026-12-31 | **正式发行版 `v2.4.1`（`versionCode 460`）**：新增适配 CarPlay 的 `90px` 沉浸式状态栏独立遮罩（黑白平滑渐变、不压扁画面、全屏强制沉浸）、转向灯前/后视镜/尾灯统一纯正黄色、快捷按钮「左下角 / 右上角」双布局切换、左上角信息下移留白，以及本地 `apk-out.local` 自定义输出目录支持 |
 
 ---
 
@@ -219,6 +220,10 @@
 6. **修复 `bridgeAge` 与 `bridgeErr` 状态显示（P2，`AdbClient.java`）**：新增 `cBridgeAgentAt`，使 Shell 代理上报新鲜 12V / BSD 读数时正确反映数据年龄而非 `-1`。
 7. **修复多材质数组写回（P2，`index.html`）**：统一使用 `if (Array.isArray(o.material)) o.material[i] = rec.mat; else o.material = rec.mat;`。
 8. **死代码清理与手动充电预览文案修正（P2，`CarProbeClient.java`、`index.html`）**：移除 `CarProbeClient` 中约 118 行不可达死代码（`pushSnapshot`、`countNonNull`、`fillMissing`、`isBlank`、`DUMP_FRESH_MS`）；未插枪手动充电预览显示「充电预览 / 模拟充电场景 / 充电预览模式」，不再误报「已连接充电枪」。
+9. **CarPlay 适配「沉浸式状态栏」`90px` 独立遮罩（`activity_main.xml`、`MainActivity.java`、`index.html`、`horizon.css`、`P7-Debug.html`）**：保持 `WebView` 100% 全高不被压扁，在 `1/3` 与 `2/3` 分屏关闭沉浸式时由上层独立 `status_bar_mask` 覆盖精确 `90px`（按 `1200` 屏高等比缩放）状态栏遮罩（车机黑夜 `#000000` / 白天 `#FFFFFF`），带 `260ms` 滑入 / `220ms` 上滑淡出与 `280ms` 黑白渐变动画；切入全屏始终强制沉浸并自动隐藏该开关；状态持久化到 `SharedPreferences` 与 `localStorage`。
+10. **前光剑 / 后视镜 / 尾灯转向灯统一纯正黄色（`index.html`）**：在 `collectLampMats()` 中补偿前灯面积与 Bloom 过曝（`LGT_TURN_FRONT_AMBER_ON` `base = 8.5`、`emissive = (1.0, 0.48, 0.008)`）、后视镜 40% 熏黑玻璃罩压暗（`LGT_TURN_MIRROR_AMBER_ON` `base = 12.0`、`emissive = (1.0, 0.58, 0.008)`）及尾灯（`LGT_TURN_REAR_AMBER_ON` `base = 9.0`、`emissive = (1.0, 0.50, 0.008)`），消除实车前光剑与后视镜色差。
+11. **快捷按钮「左下角 / 右上角」双布局可选（`index.html`、`horizon.css`、`P7-Debug.html`）**：在 **设置 → 界面元素 → 快捷按钮位置** 增加左下横排 / 右上竖排切换（持久化）；右上竖排模式下音乐播放器自动贴近左下角为小地图腾出空间，歌词右界自动避让按钮列。
+12. **左上角信息留白优化与构建体验（`horizon.css`、`build-apk.ps1`、`.gitignore`）**：`--top` 由 `+ 1.4vh` 下移至 **`+ 2.8vh`**、`#chargeInfoModule` 调至 **`+ 3.2vh`**；`build-apk.ps1` 支持 gitignored `apk-out.local` 自定义输出目录及 `-OutDir` 参数。
 
 ---
 
