@@ -10,9 +10,9 @@
 | :--- | :--- |
 | **上游基线** | `Hades-Heyds/P7Show` `v2.3.1`（`bc72f0f`），并跟进 `v2.4.0` 事件触发架构；100% 保留原生 SR、融合小地图、胎压、天气、车辆状态、车门/车窗控制与外观定制能力 |
 | **主仓库** | `https://github.com/Clsital/P7Show-Horizon.git`（`main` 分支） |
-| **包名与版本** | 包名沿用 `com.xpeng.p7show`，桌面名称 `P7 SHOW`，`versionName "2.4.0"`，`versionCode 454` |
-| **最新发行版** | `v2.4.0`（`P7Show-Horizon-2.4.0.apk`，`82,036,239` 字节） |
-| **APK SHA-256** | `8A6A739A973F3282839A8FEF98D2FAE313A2F906033FF45900AA350D8E931AED` |
+| **包名与版本** | 包名沿用 `com.xpeng.p7show`，桌面名称 `P7 SHOW`，`versionName "2.4.1"`，`versionCode 456` |
+| **最新已发布 APK** | `v2.4.0`（`P7Show-Horizon-2.4.0.apk`，`82,036,239` 字节） |
+| **v2.4.0 APK SHA-256** | `8A6A739A973F3282839A8FEF98D2FAE313A2F906033FF45900AA350D8E931AED` |
 | **签名证书 SHA-256** | `7cbf9164ee3b8c6325d189a319e822a9ab81de3a61fb9501af9e26ed73b0f55a`（v2/v3 签名，与 `MainActivity.java` 内 `OFFICIAL_SIGN_SHA256` 完全一致） |
 | **适配屏幕比例** | 1/3 分屏（`800 × 990`）、2/3 分屏（`1440 × 990`）、全屏（`2400 × 1200`） |
 | **兼容性红线** | 车机老版本 WebView（Chromium ~83–98）：`index.html` 保持 **ES5** 语法、避免 CSS `inset` 简写、避免未判空的 `roundRect` / `ctx.filter`；Three.js `r148`（`THREE.sRGBEncoding`） |
@@ -175,7 +175,9 @@
 | `927b6e7` | 2026-12-29 | 将 Gradle 根工程重命名为 `P7Show-Horizon` 并移除中文路径覆盖配置 |
 | `fe9f72d` | 2026-12-30 | 修复重启音乐状态卡住、播放器左置避让原车 UI、LCC 徽标放大对齐电量区、充电自动挂起并恢复 SR/地图、三屏导航卡宽与 `1/3 屏` 字号精调及全屏截边修复、全屏 D 档镜头拉远对齐 `2/3 屏`、`P7-Debug.html` 导航模拟、更新 `README.md` 并新增本文档 |
 | `531a343` | 2026-12-30 | 代码全面审查 10 项修复（JSON 回放、歌词/卡片解耦、充电隐藏 `#navCard`、Manifest `<queries>`、MediaSession 回落、大灯异步探测、多材质安全写回、资源回收、`inset` 兼容替换等） |
-| *本轮提交* | 2026-12-30 | **正式版 `v2.4.0`**：新增开源 Shell 端事件触发代理（`caragent/`）、行车车门兜底、SR/地图开关持久化与重启恢复、场景随车机日夜/漆面金属度粗糙度拉条/车牌多色与手动亮度、E 版 NGP 判定与事件通道诊断、前/后光剑切分及前灯组 `0/1/2/3` 精确规则（含前杠近光灯组归位）、转向灯 `520ms` 均匀节奏、充电三态与充电完成汇总（拔枪退出）、全屏默认视角与 `fov 28°`、调试台新增 FOV/灯组/充电模拟 |
+| `c46cb9b` | 2026-12-30 | **正式版 `v2.4.0`**：新增开源 Shell 端事件触发代理（`caragent/`）、行车车门兜底、SR/地图开关持久化与重启恢复、场景随车机日夜/漆面金属度粗糙度拉条/车牌多色与手动亮度、E 版 NGP 判定与事件通道诊断、前/后光剑切分及前灯组 `0/1/2/3` 精确规则（含前杠近光灯组归位）、转向灯 `520ms` 均匀节奏、充电三态与充电完成汇总（拔枪退出）、全屏默认视角与 `fov 28°`、调试台新增 FOV/灯组/充电模拟 |
+| `9f625c0` | 2026-12-30 | 新增 `README.md` 8 张 2/3 分屏月光银展示截图与 `AGPLv3` 防二道贩子声明（`LICENSE-HORIZON-AGPLv3.txt`） |
+| *本轮提交* | 2026-12-31 | **正式版 `v2.4.1`**：实车严格审查 8 项修复（脉冲转向灯前光剑防抖保持、`bodyshell_mesh` 残余灯带/Bloom 静默、旧版 `p7car.sh` 与事件代理竞态消除、代理版本精确校验、`caragent` 并发/时间戳/事件合并加固、`bridgeAge` 修复、多材质数组写回、死代码清理与充电预览文案） |
 
 ---
 
@@ -207,7 +209,20 @@
 
 ---
 
-## 5. 核心改动文件清单
+## 5. `v2.4.1` 实车审查修复明细（2026-12-31）
+
+1. **脉冲转向信号前光剑保持熄灭（P0，`index.html`）**：新增 `TURN_SABER_HOLD_MS = 1150`、`lastActiveLAt` / `lastActiveRAt`、`saberHoldTimer` 与 `clearTurnSaberHold()`。在实车 `1→0→1→0` 脉冲闪烁间隙保持转向侧前光剑持续熄灭，末次脉冲结束后 `1.15s` 自动恢复，左右切换时立即切侧。
+2. **消除 `bodyshell_mesh` 残余白光与 Bloom 泄露（P0，`index.html`）**：在 `collectLampMats()` 中将 `bodyshell_mesh` 内的重复 `P7 | t_light_d` 材质克隆并置 `emissiveIntensity = 0`，排除出 `misc` 与 Bloom（`lampEmitMeshes`），避免打转向灯时白光底层泄露。
+3. **消除 `p7car.sh`（17668）与 Shell 事件代理（17666）竞态覆盖（P0，`AdbClient.java`）**：新增 `isEventAgentActive()`，事件代理在线时跳过陈旧的 `p7car.sh` dumpsys 帧；新增 `parseAndPush(text, backfillOnly)`，使 `15s` 对账仅补齐缺失字段（`putIfAbsent`）而不覆盖实时事件。
+4. **代理版本校验收紧为整行精确匹配（P1，`CarProbeDeployer.java`）**：`isVersionUpToDate()` 解析 JSON `output` 并按行 `.trim().equals(VER_TAG + AGENT_VER)` 精确匹配，杜绝子串误判（如 `2.4.0-horizon-alpha1` 误命中 `2.4.0-horizon`）。
+5. **`caragent` 并发安全、时间戳防回退与推流节流（P1，`AndroidCarClient.java`、`Probe.java`）**：`AndroidCarClient.read()` 增加 `connLock` 与局部句柄快照防并发 `NPE`；`Probe` 增加 `stateLock` 与 `r.timestamp < st.ts` 防回退；新增 `isUrgentKey()`，转向/双闪/车门/档位/灯光/刹车/充电/BSD/ADAS 走 `0ms` 立即推流，车速 `50ms`、连续传感器 `250ms` 合并推流，防止 UI 线程 `evaluateJavascript` 洪泛。
+6. **修复 `bridgeAge` 与 `bridgeErr` 状态显示（P2，`AdbClient.java`）**：新增 `cBridgeAgentAt`，使 Shell 代理上报新鲜 12V / BSD 读数时正确反映数据年龄而非 `-1`。
+7. **修复多材质数组写回（P2，`index.html`）**：统一使用 `if (Array.isArray(o.material)) o.material[i] = rec.mat; else o.material = rec.mat;`。
+8. **死代码清理与手动充电预览文案修正（P2，`CarProbeClient.java`、`index.html`）**：移除 `CarProbeClient` 中约 118 行不可达死代码（`pushSnapshot`、`countNonNull`、`fillMissing`、`isBlank`、`DUMP_FRESH_MS`）；未插枪手动充电预览显示「充电预览 / 模拟充电场景 / 充电预览模式」，不再误报「已连接充电枪」。
+
+---
+
+## 6. 核心改动文件清单
 
 | 文件路径 | 主要职责 |
 | :--- | :--- |

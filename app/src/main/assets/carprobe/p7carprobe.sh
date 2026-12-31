@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# VER=2.4.0-horizon
+# VER=2.4.1-horizon
 # P7Show-Horizon event-driven car-data probe launcher (run as shell via adbd).
 # Usage: sh /data/local/tmp/p7carprobe/p7carprobe.sh [port]
 DIR=/data/local/tmp/p7carprobe

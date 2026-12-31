@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class Probe {
 
-    public static final String AGENT_VER = "2.4.0-horizon";
+    public static final String AGENT_VER = "2.4.1-horizon";
 
     private static final class PropState {
         volatile Object value;
@@ -90,6 +90,7 @@ public final class Probe {
     private volatile long lastVerifyAt = 0L;
     private volatile long lastVerifyCostMs = 0L;
     private volatile long lastSpeedPushAt = 0L;
+    private volatile long lastSlowPushAt = 0L;
     private volatile long fastOkCount = 0L;
     private volatile String lastFrameJson = "{}";
     private volatile ServerSocket serverSocket;
@@ -283,24 +284,30 @@ public final class Probe {
             long now = System.currentTimeMillis();
             boolean shouldPush = false;
             String pushKey = "";
-            for (int i = 0; i < matched.size(); i++) {
-                PropSpec s = matched.get(i);
-                PropState st = getState(s.key);
-                boolean changed = !st.hasValue || !valuesEqual(st.value, value);
-                st.value = value;
-                st.ts = timestamp;
-                st.status = status;
-                st.readAtMs = now;
-                st.hasValue = true;
-                st.errCount = 0;
-                if (changed || s.fast) {
-                    if ("speed".equals(s.key)) {
-                        if (now - lastSpeedPushAt >= 40L) {
+            synchronized (stateLock) {
+                for (int i = 0; i < matched.size(); i++) {
+                    PropSpec s = matched.get(i);
+                    PropState st = getState(s.key);
+                    boolean changed = !st.hasValue || !valuesEqual(st.value, value);
+                    st.value = value;
+                    st.ts = timestamp;
+                    st.status = status;
+                    st.readAtMs = now;
+                    st.hasValue = true;
+                    st.errCount = 0;
+                    if (isUrgentKey(s.key)) {
+                        if (changed || "turn_left".equals(s.key) || "turn_right".equals(s.key) || "hazard".equals(s.key) || (s.key != null && s.key.startsWith("hazard_"))) {
+                            shouldPush = true;
+                            pushKey = s.key;
+                        }
+                    } else if ("speed".equals(s.key)) {
+                        if (changed && now - lastSpeedPushAt >= 50L) {
                             lastSpeedPushAt = now;
                             shouldPush = true;
                             pushKey = s.key;
                         }
-                    } else if (changed || "turn_left".equals(s.key) || "turn_right".equals(s.key) || "hazard".equals(s.key)) {
+                    } else if (changed && now - lastSlowPushAt >= 250L) {
+                        lastSlowPushAt = now;
                         shouldPush = true;
                         pushKey = s.key;
                     }
@@ -311,6 +318,19 @@ public final class Probe {
             }
         }
     };
+
+    private static boolean isUrgentKey(String key) {
+        if (key == null || key.length() == 0) return false;
+        if ("turn_left".equals(key) || "turn_right".equals(key) || "turn_signal".equals(key)
+                || "door".equals(key) || "trunk".equals(key) || "bonnet".equals(key) || "win_pos".equals(key)
+                || "gear".equals(key) || "low_beam".equals(key) || "front_light".equals(key) || "fog".equals(key)
+                || "brk_pedal".equals(key) || "brake_sig".equals(key) || "chg_st".equals(key) || "chg_gun".equals(key)
+                || "bsd_l".equals(key) || "bsd_r".equals(key)
+                || "cdu_ngp".equals(key) || "xpilot_ngp".equals(key) || "ngp_status".equals(key)) {
+            return true;
+        }
+        return key.startsWith("hazard") || key.startsWith("scu_");
+    }
 
     private void runBackgroundDiscovery() {
         String cmd = "dumpsys car_service 2>/dev/null | grep -E 'Property[=:].*(BCM_|VCU_|SCU_|FOG_|TPMS_|ENV_|HVAC_|NGP|HAZARD|CDU_|BMS_)'";
@@ -385,12 +405,18 @@ public final class Probe {
                     }
                     st.errCount = 0;
                     fastOkCount++;
-                    boolean changed = !st.hasValue || !valuesEqual(st.value, r.value);
-                    st.value = r.value;
-                    st.ts = r.timestamp;
-                    st.status = r.status;
-                    st.readAtMs = now;
-                    st.hasValue = true;
+                    boolean changed = false;
+                    synchronized (stateLock) {
+                        if (st.hasValue && st.ts > 0L && r.timestamp > 0L && r.timestamp < st.ts) {
+                            continue;
+                        }
+                        changed = !st.hasValue || !valuesEqual(st.value, r.value);
+                        st.value = r.value;
+                        st.ts = r.timestamp;
+                        st.status = r.status;
+                        st.readAtMs = now;
+                        st.hasValue = true;
+                    }
                     if (changed) {
                         broadcastFrame("diff", s.key);
                     }
@@ -415,12 +441,17 @@ public final class Probe {
                     st.errCount++;
                     continue;
                 }
-                st.errCount = 0;
-                st.value = r.value;
-                st.ts = r.timestamp;
-                st.status = r.status;
-                st.readAtMs = System.currentTimeMillis();
-                st.hasValue = true;
+                synchronized (stateLock) {
+                    st.errCount = 0;
+                    if (st.hasValue && st.ts > 0L && r.timestamp > 0L && r.timestamp < st.ts) {
+                        continue;
+                    }
+                    st.value = r.value;
+                    st.ts = r.timestamp;
+                    st.status = r.status;
+                    st.readAtMs = System.currentTimeMillis();
+                    st.hasValue = true;
+                }
             } catch (Throwable th) {
                 st.errCount++;
             }

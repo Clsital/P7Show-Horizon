@@ -75,6 +75,7 @@ public final class AndroidCarClient {
     private final Set<Integer> deniedIds = ConcurrentHashMap.newKeySet();
     private final Set<Integer> eventSeenIds = ConcurrentHashMap.newKeySet();
 
+    private final Object connLock = new Object();
     private volatile long evCnt = 0L;
     private volatile long evTx = 0L;
     private volatile long evAt = 0L;
@@ -85,32 +86,36 @@ public final class AndroidCarClient {
 
     private static final int PROPERTY_EVENT_PROPERTY_CHANGE = 0;
 
-    public synchronized boolean ensureConnected() {
-        try {
-            if (propApi != null && propBinder != null && mIsBinderAlive != null) {
-                Object alive = mIsBinderAlive.invoke(propBinder);
-                if (Boolean.TRUE.equals(alive)) {
-                    return true;
+    public boolean ensureConnected() {
+        synchronized (connLock) {
+            try {
+                if (propApi != null && propBinder != null && mIsBinderAlive != null) {
+                    Object alive = mIsBinderAlive.invoke(propBinder);
+                    if (Boolean.TRUE.equals(alive)) {
+                        return true;
+                    }
                 }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
+            resetConnection();
+            return connect();
         }
-        resetConnection();
-        return connect();
     }
 
     private void resetConnection() {
-        propBinder = null;
-        propApi = null;
-        propCls = null;
-        mGetProperty = null;
-        mRegSingle = null;
-        mRegList = null;
-        mUnreg = null;
-        listenerProxy = null;
-        listenerBinder = null;
-        subscribedIds.clear();
-        deniedIds.clear();
+        synchronized (connLock) {
+            propBinder = null;
+            propApi = null;
+            propCls = null;
+            mGetProperty = null;
+            mRegSingle = null;
+            mRegList = null;
+            mUnreg = null;
+            listenerProxy = null;
+            listenerBinder = null;
+            subscribedIds.clear();
+            deniedIds.clear();
+        }
     }
 
     private boolean connect() {
@@ -267,11 +272,17 @@ public final class AndroidCarClient {
         }
     }
 
-    private synchronized boolean ensureListenerReady() {
-        if (listenerProxy != null && (mRegSingle != null || mRegList != null)) {
-            return true;
+    private boolean ensureListenerReady() {
+        synchronized (connLock) {
+            if (listenerProxy != null && (mRegSingle != null || mRegList != null)) {
+                return true;
+            }
+            if (!ensureConnected()) return false;
+            return initListenerLocked();
         }
-        if (!ensureConnected()) return false;
+    }
+
+    private boolean initListenerLocked() {
         try {
             String pkg = pkgOf(propDesc);
             Class<?> lCls = tryLoad(loader,
@@ -407,9 +418,15 @@ public final class AndroidCarClient {
     }
 
     public int registerListeners(Collection<PropSpec> specs, EventCallback cb) {
-        if (cb != null) this.callback = cb;
-        if (specs == null || specs.isEmpty()) return subscribedIds.size();
-        if (!ensureListenerReady()) return subscribedIds.size();
+        synchronized (connLock) {
+            if (cb != null) this.callback = cb;
+            if (specs == null || specs.isEmpty()) return subscribedIds.size();
+            if (!ensureListenerReady()) return subscribedIds.size();
+            return registerListenersLocked(specs);
+        }
+    }
+
+    private int registerListenersLocked(Collection<PropSpec> specs) {
         String firstErr = "";
         int added = 0;
         for (PropSpec spec : specs) {
@@ -509,13 +526,28 @@ public final class AndroidCarClient {
 
     public Reading read(PropSpec spec) throws Exception {
         if (spec == null) return null;
-        if (!ensureConnected()) {
-            throw new IllegalStateException(lastConnectErr.length() > 0 ? lastConnectErr : "not_connected");
+        Object api;
+        Method getProp;
+        Method getVal;
+        Method getTs;
+        Method getSt;
+        synchronized (connLock) {
+            if (!ensureConnected()) {
+                throw new IllegalStateException(lastConnectErr.length() > 0 ? lastConnectErr : "not_connected");
+            }
+            api = propApi;
+            getProp = mGetProperty;
+            getVal = mGetValue;
+            getTs = mGetTimestamp;
+            getSt = mGetStatus;
+        }
+        if (api == null || getProp == null || getVal == null || getTs == null || getSt == null) {
+            throw new IllegalStateException("property_handle_null");
         }
         Object cpv = null;
         Exception firstEx = null;
         try {
-            cpv = mGetProperty.invoke(propApi, Integer.valueOf(spec.propId), Integer.valueOf(spec.areaId));
+            cpv = getProp.invoke(api, Integer.valueOf(spec.propId), Integer.valueOf(spec.areaId));
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             if (isDeadError(cause)) {
@@ -526,7 +558,7 @@ public final class AndroidCarClient {
         }
         if (cpv == null && spec.areaId != 0) {
             try {
-                cpv = mGetProperty.invoke(propApi, Integer.valueOf(spec.propId), Integer.valueOf(0));
+                cpv = getProp.invoke(api, Integer.valueOf(spec.propId), Integer.valueOf(0));
                 if (cpv != null) {
                     spec.areaId = 0;
                     firstEx = null;
@@ -544,9 +576,9 @@ public final class AndroidCarClient {
             if (firstEx != null) throw firstEx;
             return null;
         }
-        Object rawVal = mGetValue.invoke(cpv);
-        Object tsObj = mGetTimestamp.invoke(cpv);
-        Object stObj = mGetStatus.invoke(cpv);
+        Object rawVal = getVal.invoke(cpv);
+        Object tsObj = getTs.invoke(cpv);
+        Object stObj = getSt.invoke(cpv);
         long ts = (tsObj instanceof Number) ? ((Number) tsObj).longValue() : 0L;
         int st = (stObj instanceof Number) ? ((Number) stObj).intValue() : 0;
         return new Reading(normalizeValue(rawVal), ts, st);
@@ -584,16 +616,18 @@ public final class AndroidCarClient {
         return v;
     }
 
-    public synchronized void close() {
-        Object api = propApi;
-        Method unreg = mUnreg;
-        Object proxy = listenerProxy;
-        if (api != null && unreg != null && proxy != null) {
-            for (Integer id : new ArrayList<Integer>(subscribedIds)) {
-                try { unreg.invoke(api, id, proxy); } catch (Throwable ignored) { }
+    public void close() {
+        synchronized (connLock) {
+            Object api = propApi;
+            Method unreg = mUnreg;
+            Object proxy = listenerProxy;
+            if (api != null && unreg != null && proxy != null) {
+                for (Integer id : new ArrayList<Integer>(subscribedIds)) {
+                    try { unreg.invoke(api, id, proxy); } catch (Throwable ignored) { }
+                }
             }
+            resetConnection();
         }
-        resetConnection();
     }
 
     public boolean hasEventSeen(int propId) { return eventSeenIds.contains(Integer.valueOf(propId)); }

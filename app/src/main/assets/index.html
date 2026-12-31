@@ -4011,7 +4011,7 @@
       </div>
       <div id="aboutScroll" class="aboutTabPage active" role="tabpanel">
         <div class="aboutCard">
-          <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW · 暮光版（v2.4.0，基于 P7Show v2.4.0）</span></div>
+          <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW · 暮光版（v2.4.1，基于 P7Show v2.4.0）</span></div>
           <div class="aboutRow"><span class="aboutKey">上游作者</span><span class="aboutVal">Hades-Heyds</span></div>
           <div class="aboutRow"><span class="aboutKey">上游仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
           <div class="aboutRow"><span class="aboutKey">改版作者</span><span class="aboutVal">Clsital</span></div>
@@ -12304,9 +12304,15 @@
         if (chargeSumuValEl) chargeSumuValEl.textContent = (m.sumu === null) ? '--kWh' : m.sumu.toFixed(1) + 'kWh';
 
         if (phase === 'connected' && !m.hasPowerFlow) {
-          if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '已连接充电枪';
-          if (chargeEtaValEl) chargeEtaValEl.textContent = '等待充电供电';
-          if (chargeTypeValEl) chargeTypeValEl.textContent = '充电已连接';
+          if (chargeManualOn && !m.statusCharging && m.gun !== 1) {
+            if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '充电预览';
+            if (chargeEtaValEl) chargeEtaValEl.textContent = '模拟充电场景';
+            if (chargeTypeValEl) chargeTypeValEl.textContent = '充电预览模式';
+          } else {
+            if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '已连接充电枪';
+            if (chargeEtaValEl) chargeEtaValEl.textContent = '等待充电供电';
+            if (chargeTypeValEl) chargeTypeValEl.textContent = '充电已连接';
+          }
         } else if (m.soc !== null && m.soc >= 100) {
           if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '已充满';
           if (chargeEtaValEl) chargeEtaValEl.textContent = '';
@@ -13345,6 +13351,7 @@
           ' vol=' + volIntensity.toFixed(2) + '/' + volLen.toFixed(1) + 'm/' + volAngle.toFixed(0) + 'deg/' + volTilt.toFixed(1) + 'deg');
       }
       var TURN_BLINK_MS = 520;
+      var TURN_SABER_HOLD_MS = 1150;
       var turnBlinkOn = false;
       var turnBlinkTimer = null;
       var DARK_UNLIT_HEX = 0x161a20;
@@ -13437,6 +13444,23 @@
             var g = lampGroupOf(o.name);
             if (!g) {
               if (MISC_LAMP_MATS.indexOf(mn) >= 0) {
+                var isBodyFrontSaberBase = (mn === 'P7 | t_light_d')
+                  && ((o.name && o.name.indexOf('bodyshell_mesh') === 0)
+                      || (o.parent && o.parent.name === 'bodyshell_mesh'));
+                if (isBodyFrontSaberBase) {
+                  // bodyshell_mesh 底层自带 P7 | t_light_d 自发光贴图（emissiveFactor=0.65），
+                  // 与前贯穿光剑完全重合；独立克隆并永久归零自发光、不注册进 Bloom，消除转向时白光透出
+                  var sKey = 'bodySaberSilenced|' + src.uuid;
+                  var sRec = matMap[sKey];
+                  if (!sRec) {
+                    var sMat = (typeof src.clone === 'function') ? src.clone() : src;
+                    sMat.emissiveIntensity = 0;
+                    sRec = matMap[sKey] = { mat: sMat };
+                  }
+                  if (Array.isArray(o.material)) o.material[i] = sRec.mat;
+                  else o.material = sRec.mat;
+                  continue;
+                }
                 var isFrontBumperPod = (mn === 'P7 | t_light_d')
                   && ((o.name && o.name.indexOf('bumper_f_mesh') === 0)
                       || (o.parent && o.parent.name === 'bumper_f_mesh'));
@@ -13454,8 +13478,8 @@
               rec = matMap[key] = { mat: mat, base: base, baseColor: baseColor, glow: [] };
               lampRecs[g].push(rec);
             }
-            if (i === 0) o.material = rec.mat;
-            else o.material[i] = rec.mat;
+            if (Array.isArray(o.material)) o.material[i] = rec.mat;
+            else o.material = rec.mat;
             registerLampEmitMesh(o, g, root);
             var gmL = lampMeshes[g];
             if (gmL && gmL.indexOf(o) < 0) gmL.push(o);
@@ -13499,6 +13523,9 @@
         lastEdgeAt: 0,
         lastOnAt: 0,
         lastOffAt: 0,
+        lastActiveLAt: 0,
+        lastActiveRAt: 0,
+        saberHoldTimer: null,
         directMode: false,
         directActiveAt: 0,
         lastHazard: false,
@@ -13506,6 +13533,14 @@
         pulseSide: '',
         lastTurnMask: 0
       };
+      function clearTurnSaberHold() {
+        turnPulseTracker.lastActiveLAt = 0;
+        turnPulseTracker.lastActiveRAt = 0;
+        if (turnPulseTracker.saberHoldTimer) {
+          clearTimeout(turnPulseTracker.saberHoldTimer);
+          turnPulseTracker.saberHoldTimer = null;
+        }
+      }
       function applyTurnLamps() {
         var reqL = !!(lastLampKey && lastLampKey.charAt(6) === '1');
         var reqR = !!(lastLampKey && lastLampKey.charAt(7) === '1');
@@ -13556,10 +13591,12 @@
         if (typeof window.__lampMeshSync === 'function') window.__lampMeshSync(mode === 'on');
         if (!lampReady) return;
         if (mode === 'off') {
+          clearTurnSaberHold();
           ensureTurnBlinkTimer(false);
           setAllLampGroups(false);
           lastLampKey = null;
         } else if (mode === 'on') {
+          clearTurnSaberHold();
           ensureTurnBlinkTimer(false);
           setAllLampGroups(true);
           lastLampKey = null;
@@ -13614,6 +13651,7 @@
           lampRecs.rearStrip.length + lampRecs.turnL.length + lampRecs.turnR.length +
           lampRecs.low.length + lampRecs.brake.length + lampRecs.reverse.length + lampRecs.misc.length) > 0;
         lastLampKey = null;
+        clearTurnSaberHold();
         ensureTurnBlinkTimer(false);
         if (lampMode === 'off' || lampMode === 'on') {
           applyLampMode(lampMode);
@@ -13816,13 +13854,34 @@
           var haz = (hazRaw !== null && hazRaw > 0) || (rawL && rawR);
           var tl = haz || rawL;
           var tr = haz || rawR;
+          var nowMs = Date.now();
+          if (tl) turnPulseTracker.lastActiveLAt = nowMs;
+          if (tr) turnPulseTracker.lastActiveRAt = nowMs;
+          if (!haz && rawL && !rawR) turnPulseTracker.lastActiveRAt = 0;
+          else if (!haz && rawR && !rawL) turnPulseTracker.lastActiveLAt = 0;
+          var holdL = !!(turnPulseTracker.lastActiveLAt > 0 && (nowMs - turnPulseTracker.lastActiveLAt < TURN_SABER_HOLD_MS));
+          var holdR = !!(turnPulseTracker.lastActiveRAt > 0 && (nowMs - turnPulseTracker.lastActiveRAt < TURN_SABER_HOLD_MS));
+          if (!tl && !holdL) turnPulseTracker.lastActiveLAt = 0;
+          if (!tr && !holdR) turnPulseTracker.lastActiveRAt = 0;
+          if ((!tl && holdL) || (!tr && holdR)) {
+            var remL = (!tl && holdL) ? Math.max(0, TURN_SABER_HOLD_MS - (nowMs - turnPulseTracker.lastActiveLAt)) : 0;
+            var remR = (!tr && holdR) ? Math.max(0, TURN_SABER_HOLD_MS - (nowMs - turnPulseTracker.lastActiveRAt)) : 0;
+            var remWait = Math.max(remL, remR);
+            if (turnPulseTracker.saberHoldTimer) clearTimeout(turnPulseTracker.saberHoldTimer);
+            turnPulseTracker.saberHoldTimer = setTimeout(function () {
+              turnPulseTracker.saberHoldTimer = null;
+              syncLamps();
+            }, remWait + 35);
+          } else if (turnPulseTracker.saberHoldTimer) {
+            clearTimeout(turnPulseTracker.saberHoldTimer);
+            turnPulseTracker.saberHoldTimer = null;
+          }
           var frontCenterOn = frontSaber;
-          var frontLeftOn = frontSaber && !tl;
-          var frontRightOn = frontSaber && !tr;
+          var frontLeftOn = frontSaber && !(tl || holdL);
+          var frontRightOn = frontSaber && !(tr || holdR);
           var rearStripOn = rearSaber;
           var miscOn = frontSaber || rearSaber;
           var revOn = !!(typeof isReverse !== 'undefined' && isReverse);
-          var nowMs = Date.now();
           var evFresh = !!(s.turnEvAt && (nowMs - Number(s.turnEvAt) < 1500));
           var rawSide = (rawL && rawR) ? 'H' : (rawL ? 'L' : (rawR ? 'R' : ''));
           var directTimedOutOn = false;

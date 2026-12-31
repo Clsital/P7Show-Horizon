@@ -16,7 +16,7 @@ import java.io.InputStream;
  */
 public final class CarProbeDeployer {
 
-    public static final String AGENT_VER = "2.4.0-horizon";
+    public static final String AGENT_VER = "2.4.1-horizon";
     private static final String VER_TAG = "# VER=";
     public static final String DIR = "/data/local/tmp/p7carprobe";
     public static final String JAR = DIR + "/carprobe.jar";
@@ -82,15 +82,28 @@ public final class CarProbeDeployer {
         }
     }
 
-    /** 检查车机侧脚本版本标记与 carprobe.jar 字节大小是否与 APK 内置版本一致。 */
+    /** 检查车机侧脚本版本标记（按行精确匹配）与 carprobe.jar 字节大小是否与 APK 内置版本一致。 */
     public boolean isVersionUpToDate() {
         try {
             byte[] jarBytes = readAsset("carprobe/carprobe.jar");
             if (jarBytes == null || jarBytes.length == 0) return false;
             long remoteJar = remoteSize("carprobe.jar");
             if (remoteJar != jarBytes.length) return false;
-            String out = execSh("head -n 6 " + SH + " 2>/dev/null");
-            return out != null && out.contains(VER_TAG + AGENT_VER);
+            String raw = execSh("head -n 6 " + SH + " 2>/dev/null");
+            if (raw == null || raw.length() == 0) return false;
+            String text = raw;
+            try {
+                org.json.JSONObject jo = new org.json.JSONObject(raw);
+                if (jo.has("output")) text = jo.optString("output", "");
+            } catch (Throwable ignored) { }
+            String want = VER_TAG + AGENT_VER;
+            String[] lines = text.split("\\r?\\n");
+            for (int i = 0; i < lines.length; i++) {
+                if (lines[i] != null && lines[i].trim().equals(want)) {
+                    return true;
+                }
+            }
+            return false;
         } catch (Throwable t) {
             return false;
         }

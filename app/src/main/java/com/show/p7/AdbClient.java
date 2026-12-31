@@ -243,6 +243,7 @@ public class AdbClient {
     private Float[] cTpmsKpa;
     private static volatile Float cV12, cI12;
     private static volatile Integer cBsdL, cBsdR;
+    private static volatile long cBridgeAgentAt = 0L;
     private static volatile CarProbeClient sActiveProbe;
     /** 本轮若为「按属性 ID 单点取值」，记录该属性名用于回填（该接口输出仅含 ID 不含名） */
     private volatile String pendingIdName = null;
@@ -712,7 +713,7 @@ public class AdbClient {
                             sendFrame(A_CLSE, lid, rid, new byte[0]);
                         }
                     } catch (IOException ignored) { }
-                    parseAndPush(sb.toString());
+                    parseAndPush(sb.toString(), isEventAgentActive());
                     if (backfillRound) {
                         if (lastKeyFields > fieldsBeforeBackfill) {
                             backfillGapMs = BACKFILL_MIN_GAP_MS;
@@ -1011,14 +1012,20 @@ public class AdbClient {
      * 由 NavStreamServer 的接收线程在收到 @@P7FRAME@@ 分帧后调用，文本内容与原来
      * 「dumpsys car_service | grep -A2 -E GREP_PAT」的输出完全一致，直接复用原解析。
      */
+    private boolean isEventAgentActive() {
+        CarProbeClient p = carProbe;
+        return p != null && p.isFresh() && p.isVersionMatch(CarProbeDeployer.AGENT_VER);
+    }
+
     public void feedCarDump(String text) {
         if (text == null || text.length() == 0) return;
         lastDumpAt = System.currentTimeMillis();
         dumpFrames++;
+        if (isEventAgentActive()) {
+            return; // 新版 Shell 事件代理在线时，忽略 p7car.sh 延迟 dumpsys 帧，避免旧值覆盖实时事件
+        }
         try {
-            parseAndPush(text);
-            /* v2.3.0beta12：只有解析出有效属性（lastHits>0）才算常驻流真在供数；
-             * 脚本在跑但 dumpsys/awk 无输出（空帧）时不能据此停掉 adb 轮询兜底。 */
+            parseAndPush(text, false);
             if (lastHits > 0) {
                 lastGoodDumpAt = System.currentTimeMillis();
             }
@@ -1082,8 +1089,79 @@ public class AdbClient {
     }
 
     /** v2.3.0beta12：常驻推流解析线程与轮询线程可能短暂并发（回落/恢复切换窗口），加锁串行化共享解析缓存 */
-    private synchronized void parseAndPush(String text) {
+    private void parseAndPush(String text) {
+        parseAndPush(text, false);
+    }
+
+    private synchronized void parseAndPush(String text, boolean backfillOnly) {
         if (text == null || text.isEmpty()) return;
+        if (backfillOnly) {
+            // 事件代理在线期间的对账轮次：仅补齐缺失键，绝不覆写代理维护的实时状态或主动推送快照
+            Map<String, Integer> tmpInt = new HashMap<String, Integer>();
+            Map<String, Float> tmpFloat = new HashMap<String, Float>();
+            Map<String, Integer> tmpBytes = new HashMap<String, Integer>();
+            Matcher pmB = PROP_NAME.matcher(text);
+            int lastIdxB = 0;
+            String lastNameB = null;
+            String winSegB = null;
+            while (pmB.find()) {
+                recordPropId(pmB.group(1), pmB.group(2), pmB.group(3));
+                if (lastNameB != null) {
+                    String segB = text.substring(lastIdxB, pmB.start());
+                    parseSeg(lastNameB, segB, tmpInt, tmpFloat, tmpBytes);
+                    if ("BCM_WIN_POS".equals(lastNameB)) winSegB = segB;
+                }
+                lastNameB = pmB.group(1);
+                lastIdxB = pmB.start();
+            }
+            if (lastNameB != null) {
+                String segB = text.substring(lastIdxB);
+                parseSeg(lastNameB, segB, tmpInt, tmpFloat, tmpBytes);
+                if ("BCM_WIN_POS".equals(lastNameB)) winSegB = segB;
+            }
+            for (Map.Entry<String, Integer> e : tmpInt.entrySet()) {
+                if (!intVals.containsKey(e.getKey())) intVals.put(e.getKey(), e.getValue());
+            }
+            for (Map.Entry<String, Float> e : tmpFloat.entrySet()) {
+                if (!floatVals.containsKey(e.getKey())) floatVals.put(e.getKey(), e.getValue());
+            }
+            for (Map.Entry<String, Integer> e : tmpBytes.entrySet()) {
+                if (!bytesVals.containsKey(e.getKey())) bytesVals.put(e.getKey(), e.getValue());
+            }
+            if (cDoorsArr == null) {
+                Matcher dmB = DOOR_ARR.matcher(text);
+                if (dmB.find()) cDoorsArr = parseIntArray(dmB.group(1));
+            }
+            if (cWinPos == null && winSegB != null) {
+                Matcher wfB = FLOAT_SEG.matcher(winSegB);
+                if (wfB.find()) {
+                    String[] parts = wfB.group(1).split("[,\\s]+");
+                    int[] tmp = new int[parts.length];
+                    int n = 0;
+                    for (String p : parts) {
+                        String t = p.trim();
+                        if (t.isEmpty()) continue;
+                        try { tmp[n++] = Math.round(Float.parseFloat(t)); } catch (NumberFormatException ignore) { }
+                    }
+                    if (n > 0) { cWinPos = new int[n]; System.arraycopy(tmp, 0, cWinPos, 0, n); }
+                } else {
+                    Matcher wmB = INT32_SEG.matcher(winSegB);
+                    if (wmB.find()) cWinPos = parseIntArray(wmB.group(1));
+                }
+            }
+            if (cTpmsTemp == null) {
+                Matcher ttB = TPMS_TEMP_ARR.matcher(text);
+                if (ttB.find()) cTpmsTemp = parseIntArray(ttB.group(1));
+            }
+            if (cTpmsWarn == null) {
+                Matcher twB = TPMS_WARN_ARR.matcher(text);
+                if (twB.find()) cTpmsWarn = parseIntArray(twB.group(1));
+            }
+            if (cLowBeam == null) cLowBeam = pickFloat(tmpFloat, tmpInt, "BCM_LOW_BEAM");
+            if (cFog == null) cFog = pickFloat(tmpFloat, tmpInt, "FOG_LIGHTS_SWITCH_XP");
+            if (cFrontLightGroup == null) cFrontLightGroup = pickFloat(tmpFloat, tmpInt, "BCM_FRONT_LIGHT_GROUP_MODE");
+            return;
+        }
         // v2.1.3：批量按 ID 取值的输出（@@hex 分段），先按 ID 反查名字回填
         idHits = 0;
         if (text.indexOf("@@") >= 0) {
@@ -1995,6 +2073,9 @@ public class AdbClient {
         if (i12 != null) cI12 = i12;
         if (bsdL != null) cBsdL = bsdL;
         if (bsdR != null) cBsdR = bsdR;
+        if (v12 != null || i12 != null || bsdL != null || bsdR != null) {
+            cBridgeAgentAt = now;
+        }
 
         Float curL = pickFloat(floatVals, intVals, "BCM_LTURNLAMP_ST");
         Float curR = pickFloat(floatVals, intVals, "BCM_RTURNLAMP_ST");
@@ -2443,9 +2524,12 @@ public class AdbClient {
         b.append(",\"i12\":").append(i12 == null ? "null" : String.valueOf(Math.round(i12.floatValue() * 100) / 100.0d));
         b.append(",\"bsdL\":").append(bsdL < 0 ? "null" : String.valueOf(bsdL));
         b.append(",\"bsdR\":").append(bsdR < 0 ? "null" : String.valueOf(bsdR));
-        // 字段新鲜度：距上次成功直读的毫秒数（-1=从未成功）；>8000 时前端应视为盲区数据过期（文档 §5）
-        b.append(",\"bridgeAge\":").append(CarBridge.ageMs());
-        String berr = CarBridge.lastErr();
+        // 字段新鲜度：优先取 Shell 代理实时写入时间，避免有代理数据时 bridgeAge 恒为 -1
+        long cbAge = CarBridge.ageMs();
+        long agentBridgeAge = (cBridgeAgentAt > 0L) ? Math.max(0L, System.currentTimeMillis() - cBridgeAgentAt) : -1L;
+        long effBridgeAge = (agentBridgeAge >= 0L && (cbAge < 0L || agentBridgeAge < cbAge)) ? agentBridgeAge : cbAge;
+        b.append(",\"bridgeAge\":").append(effBridgeAge);
+        String berr = (agentBridgeAge >= 0L && agentBridgeAge < 8000L) ? null : CarBridge.lastErr();
         b.append(",\"bridgeErr\":").append(berr == null ? "null" : jsStr(berr));
         b.append(",\"turnEvAt\":").append(lastTurnEventAt);
         CarProbeClient p = sActiveProbe;
