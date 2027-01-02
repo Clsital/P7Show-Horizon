@@ -8594,7 +8594,7 @@
         P13:   { yaw: 42.0, pitch: 5.0,  name: 'P档三分屏·左前3/4微俯视' },
         P7:    { yaw: 37.0, pitch: 5.8,  name: 'P档七分屏·左前3/4微俯视' },
         PFull: { yaw: 42.0, pitch: 5.0,  name: 'P档全屏·左前3/4微俯视' },
-        N13:   { yaw: 180, pitch: 12.0, name: '非P档三分屏·正车尾抬高12°' },
+        N13:   { yaw: 180, pitch: 20.0, name: '非P档三分屏·正车尾俯视20°' },
         N7:    { yaw: 160, pitch: 12.0, name: '非P档七分屏·左后3/4（图三）' },
         NFull: { yaw: 155.7, pitch: 12.3, name: '非P档全屏·左后3/4' }
       };
@@ -8643,8 +8643,9 @@
         P13:   { yaw: 147.1, pitch: 4.5, width: 0.900, offX: 0.040, offY: -0.065 },
         PFull: { yaw: 147.1, pitch: 4.5, width: 0.540, offX: 0.045, offY: 0.085 }
       };
-      // 行驶（D 档）专属构图参数（全屏对齐 2/3 屏 N7 占屏与拉远距离）
+      // 行驶（D 档）专属构图参数（全屏对齐 2/3 屏 N7 占屏与拉远距离；1/3 屏适度俯视并下移避让状态栏与时钟）
       var DRIVE_CAM_PRESETS = {
+        N13:   { yaw: 180.0, pitch: 20.0, offX: 0.000, offY: -0.125 },
         NFull: { yaw: 155.7, pitch: 12.3, width: 0.235, offX: -0.030, offY: 0.000 }
       };
       var reverseCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
@@ -18085,12 +18086,22 @@
         // 设置抽屉 #drawer：整体下移安全区，避免标题/场景按钮/灯光按钮与顶部系统悬浮图标重叠
         var safeVw = sbCss / (iw / 100); // 视口宽换算（CSS px → vw），分屏下同样按当前视口计算
         // beta14：抽屉内边距与关闭按钮位置改用 --u 基准的物理 px（与抽屉内字号/间距口径一致，三分屏/全屏不再偏移）
+        // Horizon：设置抽屉统一避开 90px 非沉浸状态栏遮罩与左上角系统头像（y=16..80px），开关切换时零跳变
         var drawer = document.getElementById('drawer');
-        // beta36 r11：抽屉顶部留白收紧——只需给顶栏（状态栏）腾出空间 + 小间距，原 vwPx(4)+sbCss（3 分屏 188.5 CSS px）空隙过大；
-        // 改为 sbCss + vwPx(0.75)（3 分屏 121.1 CSS px，品牌行在状态栏下方约 14 物理 px，标题行与关闭按钮自然对齐）
-        if (drawer) drawer.style.paddingTop = (sbCss + vwPx(0.75)) + 'px';
+        var barPx = NON_IMMERSIVE_BAR_PX;
+        try {
+          if (window.AndroidAudioBridge && typeof window.AndroidAudioBridge.getNonImmersiveBarHeightPx === 'function') {
+            var nb = parseInt(window.AndroidAudioBridge.getNonImmersiveBarHeightPx(), 10);
+            if (nb && nb > 0) barPx = nb;
+          }
+        } catch (eNb) { }
+        var barFloorCss = hasNativeImmersiveStatusBarBridge() ? (barPx / dpr) : NON_IMMERSIVE_BAR_PX;
+        var drawerSafeTop = Math.max(sbCss, barFloorCss);
+        var drawerPadTop = Math.round(drawerSafeTop + Math.max(14, ih * 0.016));
+        var uPx = uiW / 100;
+        if (drawer) drawer.style.paddingTop = drawerPadTop + 'px';
         var drawerClose = document.getElementById('drawerCloseBtn');
-        if (drawerClose) drawerClose.style.top = (vwPx(2.4) + sbCss) + 'px';
+        if (drawerClose) drawerClose.style.top = Math.round(drawerPadTop + uPx * 1.55) + 'px';
       }
 
       // ==================== v2.2：光照 / 倒影实时调试面板 ====================

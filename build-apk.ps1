@@ -12,7 +12,7 @@ try {
     $signedApk = 'app\build\outputs\apk\release\app-release.apk'
     $srcApk = if (Test-Path $signedApk) { $signedApk } elseif (Test-Path $unsignedApk) { $unsignedApk } else { throw 'Release APK not found' }
 
-    $apkName = 'P7Show-Horizon-2.4.1.apk'
+    $apkName = 'P7Show-Horizon-2.4.2.apk'
     if ([string]::IsNullOrWhiteSpace($OutDir)) {
         $localOutFile = Join-Path $PSScriptRoot 'apk-out.local'
         if (Test-Path -LiteralPath $localOutFile) {
